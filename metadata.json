@@ -1,0 +1,6 @@
+{
+  "name": "Mini Gemini",
+  "description": "A mini Gemini AI assistant app with real-time streaming chat, multimodal vision analysis, Google Sign-In, and synced conversation history.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

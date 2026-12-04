@@ -1,0 +1,115 @@
+{
+  "entities": {
+    "Conversation": {
+      "title": "Conversation",
+      "description": "A user-owned Gemini chat thread stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase user UID who owns the conversation."
+        },
+        "title": {
+          "type": "string",
+          "description": "Conversation title (1-120 chars)."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["CHAT", "REASON", "FAST", "CREATIVE"],
+          "description": "Selected Gemini intelligence mode."
+        },
+        "lastMessagePreview": {
+          "type": "string",
+          "description": "Short preview of the latest message (0-300 chars)."
+        },
+        "messageCount": {
+          "type": "integer",
+          "description": "Total number of messages in the conversation."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the user pinned this conversation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "mode",
+        "lastMessagePreview",
+        "messageCount",
+        "pinned",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "An individual user or Gemini model message inside a conversation.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Denormalized authenticated user UID."
+        },
+        "conversationId": {
+          "type": "string",
+          "description": "Parent conversation document ID."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "model"],
+          "description": "Speaker role."
+        },
+        "text": {
+          "type": "string",
+          "description": "Message text content (1-32000 chars)."
+        },
+        "modelUsed": {
+          "type": "string",
+          "description": "Optional Gemini model identifier used for generation."
+        },
+        "hasImage": {
+          "type": "boolean",
+          "description": "Whether this message included an attached image."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "conversationId",
+        "role",
+        "text",
+        "hasImage",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": {
+        "$ref": "#/entities/Conversation"
+      },
+      "description": "Per-user Gemini chat conversations."
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/ChatMessage"
+      },
+      "description": "Messages belonging to a user's conversation."
+    }
+  }
+}

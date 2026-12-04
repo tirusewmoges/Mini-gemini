@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">Mini Gemini</string>
+    <string name="welcome_headline">Mini Gemini</string>
+    <string name="welcome_subtitle">Real-time Gemini intelligence, multimodal vision, and cloud-synced conversations.</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="signing_in">Signing in…</string>
+    <string name="sign_out">Sign out</string>
+    <string name="new_chat">New chat</string>
+    <string name="ask_gemini_hint">Ask Mini Gemini anything…</string>
+    <string name="attach_image">Attach image</string>
+    <string name="remove_image">Remove attached image</string>
+    <string name="send_prompt">Send prompt</string>
+    <string name="open_history">Open chat history</string>
+    <string name="account_menu">Account menu</string>
+    <string name="copy_message">Copy message</string>
+    <string name="copied_to_clipboard">Copied to clipboard</string>
+    <string name="regenerate_reply">Regenerate response</string>
+    <string name="search_chats_hint">Search conversations…</string>
+    <string name="no_chats_yet">No conversations yet. Start a prompt to sync your first thread.</string>
+    <string name="delete_chat_title">Delete conversation?</string>
+    <string name="delete_chat_body">This permanently removes this thread and its messages from your account.</string>
+    <string name="rename_chat_title">Rename conversation</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete">Delete</string>
+    <string name="save">Save</string>
+</resources>
