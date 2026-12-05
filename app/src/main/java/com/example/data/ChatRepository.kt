@@ -245,4 +245,28 @@ class ChatRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun clearAllConversations(userId: String): Result<Unit> {
+        val collectionPath = "users/$userId/conversations"
+        return try {
+            val uid = requireUserId(userId)
+            val convSnapshot = db.collection("users").document(uid)
+                .collection("conversations").get().await()
+            for (convDoc in convSnapshot.documents) {
+                val msgSnapshot = convDoc.reference.collection("messages").get().await()
+                for (chunk in msgSnapshot.documents.chunked(400)) {
+                    val batch = db.batch()
+                    chunk.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                }
+                convDoc.reference.delete().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, collectionPath)
+            Result.failure(e)
+        }
+    }
 }

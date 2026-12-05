@@ -1,6 +1,11 @@
 package com.example.ui
 
+import android.app.Activity
+import android.content.Intent
 import android.graphics.Bitmap
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,17 +22,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -49,10 +57,16 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.StopCircle
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -82,6 +96,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -115,12 +130,14 @@ import com.example.data.AiMode
 import com.example.data.ChatMessage
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
     viewModel: ChatViewModel,
     currentUser: FirebaseUser?,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -134,9 +151,63 @@ fun ChatScreen(
 
     var promptDraft by remember { mutableStateOf("") }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var speakingMessageKey by remember { mutableStateOf<String?>(null) }
+    var isTtsReady by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+
+    val tts = remember(context) {
+        var engine: TextToSpeech? = null
+        engine = TextToSpeech(context.applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                engine?.language = Locale.getDefault()
+                isTtsReady = true
+            }
+        }
+        engine
+    }
+
+    DisposableEffect(tts) {
+        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) {
+                speakingMessageKey = null
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                speakingMessageKey = null
+            }
+        })
+        onDispose {
+            tts.stop()
+            tts.shutdown()
+        }
+    }
+
+    val speakText: (String, String) -> Unit = { key, rawText ->
+        if (!isTtsReady) {
+            scope.launch { snackbarHostState.showSnackbar("Text-to-Speech is not ready on this device.") }
+        } else if (speakingMessageKey == key) {
+            tts.stop()
+            speakingMessageKey = null
+        } else {
+            val cleanText = rawText
+                .replace(Regex("```[a-zA-Z0-9]*"), "")
+                .replace("`", "")
+                .replace("**", "")
+                .take(3500)
+            speakingMessageKey = key
+            tts.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, key)
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.autoSpeakEvents.collect { reply ->
+            speakText("auto_${reply.hashCode()}", reply)
+        }
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -146,7 +217,47 @@ fun ChatScreen(
         }
     }
 
+    val speechLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!spoken.isNullOrEmpty()) {
+                promptDraft = if (promptDraft.isBlank()) spoken else "$promptDraft $spoken"
+            }
+        }
+    }
+
+    val launchVoiceInput: () -> Unit = {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+            )
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Mini Gemini")
+        }
+        try {
+            speechLauncher.launch(intent)
+        } catch (_: Exception) {
+            scope.launch {
+                snackbarHostState.showSnackbar("Voice input is unavailable on this device.")
+            }
+        }
+    }
+
+    val shareText: (String) -> Unit = { text ->
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(Intent.createChooser(sendIntent, "Share Gemini response"))
+    }
+
     val performSignOut: () -> Unit = {
+        tts.stop()
         signOut(credentialManager = credentialManager, scope = scope)
     }
 
@@ -160,6 +271,7 @@ fun ChatScreen(
                         .width(300.dp)
                         .fillMaxHeight(),
                     color = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     tonalElevation = 1.dp
                 ) {
                     ConversationSidebarContent(
@@ -175,6 +287,7 @@ fun ChatScreen(
                         },
                         onTogglePin = viewModel::togglePinConversation,
                         onDeleteConversation = { viewModel.deleteConversation(it.id) },
+                        onOpenSettings = onOpenSettings,
                         onSignOutClick = { showAccountDialog = true }
                     )
                 }
@@ -182,9 +295,11 @@ fun ChatScreen(
                 ChatMainPane(
                     showMenuButton = false,
                     onOpenMenu = {},
+                    onOpenSettings = onOpenSettings,
                     currentUser = currentUser,
                     messagesState = messagesState,
                     composerState = composerState,
+                    speakingMessageKey = speakingMessageKey,
                     promptDraft = promptDraft,
                     onPromptChange = { promptDraft = it },
                     onSendPrompt = { text ->
@@ -197,10 +312,13 @@ fun ChatScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
+                    onVoiceInput = launchVoiceInput,
                     onClearImage = viewModel::clearAttachedImage,
                     onSelectMode = viewModel::setMode,
                     onNewChat = viewModel::startNewChat,
                     onRegenerate = viewModel::regenerateLastResponse,
+                    onSpeakMessage = speakText,
+                    onShareMessage = shareText,
                     onDismissError = viewModel::dismissAiError,
                     onAccountClick = { showAccountDialog = true },
                     snackbarHostState = snackbarHostState,
@@ -214,7 +332,8 @@ fun ChatScreen(
                 drawerContent = {
                     ModalDrawerSheet(
                         modifier = Modifier.width(308.dp),
-                        drawerContainerColor = MaterialTheme.colorScheme.surface
+                        drawerContainerColor = MaterialTheme.colorScheme.surface,
+                        drawerContentColor = MaterialTheme.colorScheme.onSurface
                     ) {
                         ConversationSidebarContent(
                             conversationsState = conversationsState,
@@ -235,6 +354,10 @@ fun ChatScreen(
                             },
                             onTogglePin = viewModel::togglePinConversation,
                             onDeleteConversation = { viewModel.deleteConversation(it.id) },
+                            onOpenSettings = {
+                                scope.launch { drawerState.close() }
+                                onOpenSettings()
+                            },
                             onSignOutClick = {
                                 scope.launch { drawerState.close() }
                                 showAccountDialog = true
@@ -246,9 +369,11 @@ fun ChatScreen(
                 ChatMainPane(
                     showMenuButton = true,
                     onOpenMenu = { scope.launch { drawerState.open() } },
+                    onOpenSettings = onOpenSettings,
                     currentUser = currentUser,
                     messagesState = messagesState,
                     composerState = composerState,
+                    speakingMessageKey = speakingMessageKey,
                     promptDraft = promptDraft,
                     onPromptChange = { promptDraft = it },
                     onSendPrompt = { text ->
@@ -261,10 +386,13 @@ fun ChatScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
+                    onVoiceInput = launchVoiceInput,
                     onClearImage = viewModel::clearAttachedImage,
                     onSelectMode = viewModel::setMode,
                     onNewChat = viewModel::startNewChat,
                     onRegenerate = viewModel::regenerateLastResponse,
+                    onSpeakMessage = speakText,
+                    onShareMessage = shareText,
                     onDismissError = viewModel::dismissAiError,
                     onAccountClick = { showAccountDialog = true },
                     snackbarHostState = snackbarHostState,
@@ -279,6 +407,10 @@ fun ChatScreen(
         AccountDialog(
             user = currentUser,
             onDismiss = { showAccountDialog = false },
+            onOpenSettings = {
+                showAccountDialog = false
+                onOpenSettings()
+            },
             onSignOut = {
                 showAccountDialog = false
                 performSignOut()
@@ -291,18 +423,23 @@ fun ChatScreen(
 private fun ChatMainPane(
     showMenuButton: Boolean,
     onOpenMenu: () -> Unit,
+    onOpenSettings: () -> Unit,
     currentUser: FirebaseUser?,
     messagesState: UiState<List<ChatMessage>>,
     composerState: ChatComposerState,
+    speakingMessageKey: String?,
     promptDraft: String,
     onPromptChange: (String) -> Unit,
     onSendPrompt: (String) -> Unit,
     onStopGenerating: () -> Unit,
     onPickImage: () -> Unit,
+    onVoiceInput: () -> Unit,
     onClearImage: () -> Unit,
     onSelectMode: (AiMode) -> Unit,
     onNewChat: () -> Unit,
     onRegenerate: () -> Unit,
+    onSpeakMessage: (String, String) -> Unit,
+    onShareMessage: (String) -> Unit,
     onDismissError: () -> Unit,
     onAccountClick: () -> Unit,
     snackbarHostState: SnackbarHostState,
@@ -326,6 +463,7 @@ private fun ChatMainPane(
                 currentUser = currentUser,
                 onOpenMenu = onOpenMenu,
                 onNewChat = onNewChat,
+                onOpenSettings = onOpenSettings,
                 onAccountClick = onAccountClick
             )
         },
@@ -336,6 +474,7 @@ private fun ChatMainPane(
                 onPromptChange = onPromptChange,
                 onSelectMode = onSelectMode,
                 onPickImage = onPickImage,
+                onVoiceInput = onVoiceInput,
                 onClearImage = onClearImage,
                 onSend = { onSendPrompt(promptDraft) },
                 onStop = onStopGenerating
@@ -451,7 +590,10 @@ private fun ChatMainPane(
                             MessageFeed(
                                 messages = messages,
                                 composerState = composerState,
+                                speakingMessageKey = speakingMessageKey,
                                 onRegenerate = onRegenerate,
+                                onSpeakMessage = onSpeakMessage,
+                                onShareMessage = onShareMessage,
                                 onSuggestionClick = { suggestion ->
                                     onSendPrompt(suggestion)
                                 },
@@ -473,23 +615,25 @@ private fun ChatTopBar(
     currentUser: FirebaseUser?,
     onOpenMenu: () -> Unit,
     onNewChat: () -> Unit,
+    onOpenSettings: () -> Unit,
     onAccountClick: () -> Unit
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.background.copy(alpha = 0.88f),
-        tonalElevation = 0.dp
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 1.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (showMenuButton) {
                     IconButton(
@@ -500,7 +644,8 @@ private fun ChatTopBar(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Menu,
-                            contentDescription = stringResource(R.string.open_history)
+                            contentDescription = stringResource(R.string.open_history),
+                            tint = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -519,7 +664,7 @@ private fun ChatTopBar(
                         Text(
                             text = "Mini Gemini",
                             style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onBackground
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                     Text(
@@ -532,7 +677,7 @@ private fun ChatTopBar(
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 IconButton(
                     onClick = onNewChat,
@@ -542,7 +687,20 @@ private fun ChatTopBar(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.EditNote,
-                        contentDescription = stringResource(R.string.new_chat)
+                        contentDescription = stringResource(R.string.new_chat),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = stringResource(R.string.settings),
+                        tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 Box(
@@ -554,7 +712,7 @@ private fun ChatTopBar(
                         .testTag("account_button"),
                     contentAlignment = Alignment.Center
                 ) {
-                    UserAvatarBadge(user = currentUser, size = 34)
+                    UserAvatarBadge(user = currentUser, size = 32)
                 }
             }
         }
@@ -601,14 +759,14 @@ private fun WelcomeEmptyState(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 20.dp),
+            .padding(horizontal = 18.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
-                .size(84.dp)
-                .clip(RoundedCornerShape(24.dp))
+                .size(76.dp)
+                .clip(RoundedCornerShape(22.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             Image(
@@ -619,21 +777,21 @@ private fun WelcomeEmptyState(
             )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         Text(
             text = "Hello, $firstName",
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground
         )
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = "Choose an intelligence mode or start with a prompt below.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Row(
             modifier = Modifier
@@ -662,7 +820,7 @@ private fun WelcomeEmptyState(
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -675,7 +833,7 @@ private fun WelcomeEmptyState(
                         .clip(MaterialTheme.shapes.medium)
                         .clickable { onStarterPromptClick(starter.prompt) },
                     shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                     border = BorderStroke(
                         1.dp,
                         MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
@@ -683,13 +841,13 @@ private fun WelcomeEmptyState(
                     tonalElevation = 1.dp
                 ) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(13.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Surface(
-                            modifier = Modifier.size(38.dp),
-                            shape = RoundedCornerShape(11.dp),
+                            modifier = Modifier.size(36.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -697,7 +855,7 @@ private fun WelcomeEmptyState(
                                     imageVector = starter.icon,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                         }
@@ -726,7 +884,10 @@ private fun WelcomeEmptyState(
 private fun MessageFeed(
     messages: List<ChatMessage>,
     composerState: ChatComposerState,
+    speakingMessageKey: String?,
     onRegenerate: () -> Unit,
+    onSpeakMessage: (String, String) -> Unit,
+    onShareMessage: (String) -> Unit,
     onSuggestionClick: (String) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -745,8 +906,8 @@ private fun MessageFeed(
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         itemsIndexed(
             items = messages,
@@ -759,15 +920,19 @@ private fun MessageFeed(
                 )
             } else {
                 val isLastModelMessage = index == messages.lastIndex && !composerState.isGenerating
+                val msgKey = message.id.ifBlank { "msg_$index" }
                 ModelMessageCard(
                     text = message.text,
                     modelLabel = message.modelUsed ?: "gemini-4-hydrogen",
                     isStreaming = false,
+                    isSpeaking = speakingMessageKey == msgKey,
                     showRegenerate = isLastModelMessage,
                     onCopy = {
                         clipboard.setText(AnnotatedString(message.text))
                         onShowMessage(copiedLabel)
                     },
+                    onSpeak = { onSpeakMessage(msgKey, message.text) },
+                    onShare = { onShareMessage(message.text) },
                     onCopyCode = { onShowMessage(copiedLabel) },
                     onRegenerate = onRegenerate
                 )
@@ -783,8 +948,11 @@ private fun MessageFeed(
                         text = composerState.streamingText,
                         modelLabel = composerState.streamingModel ?: "gemini-4-hydrogen",
                         isStreaming = true,
+                        isSpeaking = false,
                         showRegenerate = false,
                         onCopy = {},
+                        onSpeak = {},
+                        onShare = {},
                         onCopyCode = {},
                         onRegenerate = {}
                     )
@@ -886,20 +1054,23 @@ private fun ModelMessageCard(
     text: String,
     modelLabel: String,
     isStreaming: Boolean,
+    isSpeaking: Boolean,
     showRegenerate: Boolean,
     onCopy: () -> Unit,
+    onSpeak: () -> Unit,
+    onShare: () -> Unit,
     onCopyCode: (String) -> Unit,
     onRegenerate: () -> Unit
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
         tonalElevation = 1.dp
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -914,14 +1085,14 @@ private fun ModelMessageCard(
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(26.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.AutoAwesome,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                     }
@@ -935,25 +1106,53 @@ private fun ModelMessageCard(
                 if (!isStreaming) {
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         IconButton(
+                            onClick = onSpeak,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isSpeaking) Icons.Rounded.StopCircle else Icons.Rounded.VolumeUp,
+                                contentDescription = stringResource(
+                                    if (isSpeaking) R.string.stop_reading else R.string.read_aloud
+                                ),
+                                modifier = Modifier.size(17.dp),
+                                tint = if (isSpeaking) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                        IconButton(
                             onClick = onCopy,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(34.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ContentCopy,
                                 contentDescription = stringResource(R.string.copy_message),
-                                modifier = Modifier.size(17.dp),
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = onShare,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = stringResource(R.string.share_message),
+                                modifier = Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (showRegenerate) {
                             IconButton(
                                 onClick = onRegenerate,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = stringResource(R.string.regenerate_reply),
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(17.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -976,7 +1175,7 @@ private fun ThinkingIndicatorCard() {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f))
     ) {
         Row(
@@ -1005,6 +1204,7 @@ private fun ChatComposerDock(
     onPromptChange: (String) -> Unit,
     onSelectMode: (AiMode) -> Unit,
     onPickImage: () -> Unit,
+    onVoiceInput: () -> Unit,
     onClearImage: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit
@@ -1012,17 +1212,17 @@ private fun ChatComposerDock(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .imePadding()
-            .navigationBarsPadding(),
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 3.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 780.dp)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -1050,6 +1250,24 @@ private fun ChatComposerDock(
                         }
                     )
                 }
+
+                if (promptDraft.isNotBlank() && !composerState.isGenerating) {
+                    val quickTransforms = listOf(
+                        "Summarize" to "Summarize this clearly with key takeaways:\n\n",
+                        "Explain Simply" to "Explain this in simple terms with an everyday analogy:\n\n",
+                        "Fix & Improve" to "Review, improve, and fix any issues in this:\n\n"
+                    )
+                    quickTransforms.forEach { (label, prefix) ->
+                        AssistChip(
+                            onClick = {
+                                if (!promptDraft.startsWith(prefix)) {
+                                    onPromptChange("$prefix$promptDraft")
+                                }
+                            },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium) }
+                        )
+                    }
+                }
             }
 
             AnimatedVisibility(visible = composerState.attachedImage != null) {
@@ -1059,7 +1277,7 @@ private fun ChatComposerDock(
                             bitmap = bitmap.asImageBitmap(),
                             contentDescription = "Selected image preview",
                             modifier = Modifier
-                                .size(78.dp)
+                                .size(76.dp)
                                 .clip(RoundedCornerShape(14.dp)),
                             contentScale = ContentScale.Crop
                         )
@@ -1077,7 +1295,8 @@ private fun ChatComposerDock(
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
                                     contentDescription = stringResource(R.string.remove_image),
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.onSurface
                                 )
                             }
                         }
@@ -1087,13 +1306,13 @@ private fun ChatComposerDock(
 
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.Bottom
                 ) {
                     IconButton(
@@ -1132,6 +1351,21 @@ private fun ChatComposerDock(
                             disabledIndicatorColor = Color.Transparent
                         )
                     )
+
+                    if (!composerState.isGenerating && promptDraft.isBlank()) {
+                        IconButton(
+                            onClick = onVoiceInput,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("voice_input_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = stringResource(R.string.voice_input),
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
 
                     val canSend = promptDraft.isNotBlank() || composerState.attachedImage != null
                     if (composerState.isGenerating) {
@@ -1198,6 +1432,7 @@ private fun ChatComposerDock(
 private fun AccountDialog(
     user: FirebaseUser?,
     onDismiss: () -> Unit,
+    onOpenSettings: () -> Unit,
     onSignOut: () -> Unit
 ) {
     AlertDialog(
@@ -1249,8 +1484,13 @@ private fun AccountDialog(
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = onOpenSettings) {
+                    Text(stringResource(R.string.settings))
+                }
+                OutlinedButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.cancel))
+                }
             }
         }
     )

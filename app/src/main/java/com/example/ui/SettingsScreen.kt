@@ -1,0 +1,525 @@
+package com.example.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.auth.AppCheckDiagnostics
+import com.example.auth.verifyAppCheckTokenStatus
+import kotlinx.coroutines.launch
+import com.example.data.AiMode
+import com.example.data.AppSettings
+import com.example.data.ResponseLength
+import com.example.data.ThemePreference
+import com.google.firebase.auth.FirebaseUser
+
+@Composable
+fun SettingsScreen(
+    settings: AppSettings,
+    currentUser: FirebaseUser?,
+    onBack: () -> Unit,
+    onSelectTheme: (ThemePreference) -> Unit,
+    onSelectDefaultMode: (AiMode) -> Unit,
+    onSelectResponseLength: (ResponseLength) -> Unit,
+    onSaveCustomInstructions: (String) -> Unit,
+    onToggleAutoFollowUps: (Boolean) -> Unit,
+    onToggleAutoSpeakReplies: (Boolean) -> Unit,
+    onClearAllChats: () -> Unit,
+    onSignOut: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BackHandler(onBack = onBack)
+
+    var instructionDraft by remember(settings.customInstructions) {
+        mutableStateOf(settings.customInstructions)
+    }
+    var showClearAllDialog by remember { mutableStateOf(false) }
+    var appCheckStatusText by remember {
+        mutableStateOf("Provider: ${AppCheckDiagnostics.activeProvider}")
+    }
+    var isTestingAppCheck by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 2.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.back),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.settings),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .widthIn(max = 680.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            SettingsSectionCard(
+                icon = Icons.Rounded.Palette,
+                title = "Appearance"
+            ) {
+                Text(
+                    text = "Color theme",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ThemePreference.entries.forEach { option ->
+                        FilterChip(
+                            selected = settings.theme == option,
+                            onClick = { onSelectTheme(option) },
+                            label = { Text(option.label) },
+                            leadingIcon = if (settings.theme == option) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            } else null
+                        )
+                    }
+                }
+            }
+
+            SettingsSectionCard(
+                icon = Icons.Rounded.AutoAwesome,
+                title = "Gemini Intelligence"
+            ) {
+                Text(
+                    text = "Default mode for new chats",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AiMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = settings.defaultMode == mode,
+                            onClick = { onSelectDefaultMode(mode) },
+                            label = { Text(mode.displayName) }
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                Text(
+                    text = "Response depth",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ResponseLength.entries.forEach { length ->
+                        FilterChip(
+                            selected = settings.responseLength == length,
+                            onClick = { onSelectResponseLength(length) },
+                            label = { Text(length.label) }
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                Text(
+                    text = "Custom system instructions",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Guide how Mini Gemini thinks, formats, or responds across all chats.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val presets = listOf(
+                        "Senior Engineer" to "Answer like a pragmatic senior software engineer with clean, production-ready code.",
+                        "Study Tutor" to "Explain concepts step by step with intuition first, then check understanding with a quick question.",
+                        "Bullet Brief" to "Always summarize key points in crisp bullet points with bold takeaways."
+                    )
+                    presets.forEach { (label, prompt) ->
+                        AssistChip(
+                            onClick = {
+                                instructionDraft = prompt
+                                onSaveCustomInstructions(prompt)
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = instructionDraft,
+                    onValueChange = { instructionDraft = it.take(500) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("custom_instructions_input"),
+                    placeholder = { Text("e.g., Always explain with real-world analogies…") },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(14.dp)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (instructionDraft.isNotBlank() || settings.customInstructions.isNotBlank()) {
+                        TextButton(
+                            onClick = {
+                                instructionDraft = ""
+                                onSaveCustomInstructions("")
+                            }
+                        ) {
+                            Text("Clear")
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = { onSaveCustomInstructions(instructionDraft) },
+                        enabled = instructionDraft.trim() != settings.customInstructions,
+                        modifier = Modifier.testTag("save_instructions_button")
+                    ) {
+                        Text(stringResource(R.string.save))
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                SettingsSwitchRow(
+                    title = "Smart follow-up suggestions",
+                    subtitle = "Generate 3 contextual next prompts after each reply",
+                    checked = settings.autoFollowUps,
+                    onCheckedChange = onToggleAutoFollowUps
+                )
+            }
+
+            SettingsSectionCard(
+                icon = Icons.Rounded.RecordVoiceOver,
+                title = "Voice & Playback"
+            ) {
+                SettingsSwitchRow(
+                    title = "Auto-speak Gemini replies",
+                    subtitle = "Read completed responses aloud using Android Text-to-Speech",
+                    checked = settings.autoSpeakReplies,
+                    onCheckedChange = onToggleAutoSpeakReplies
+                )
+            }
+
+            SettingsSectionCard(
+                icon = Icons.Rounded.VerifiedUser,
+                title = "Account & Diagnostics"
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    UserAvatarBadge(user = currentUser, size = 44)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "Google User",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = currentUser?.email.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "App Check: $appCheckStatusText",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        Text(
+                            text = "Models: gemini-4-hydrogen with gemini-3.5-flash-lite failover",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                if (!isTestingAppCheck) {
+                                    isTestingAppCheck = true
+                                    appCheckStatusText = "Testing (${AppCheckDiagnostics.activeProvider})..."
+                                    coroutineScope.launch {
+                                        appCheckStatusText = verifyAppCheckTokenStatus()
+                                        isTestingAppCheck = false
+                                    }
+                                }
+                            },
+                            enabled = !isTestingAppCheck,
+                            modifier = Modifier.testTag("test_app_check_button")
+                        ) {
+                            Text(if (isTestingAppCheck) "Testing App Check…" else "Test App Check")
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showClearAllDialog = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("clear_all_chats_button"),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteSweep,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Clear history")
+                    }
+
+                    Button(
+                        onClick = onSignOut,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_sign_out_button"),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Logout,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.sign_out))
+                    }
+                }
+            }
+        }
+    }
+
+    if (showClearAllDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearAllDialog = false },
+            title = { Text(stringResource(R.string.clear_all_chats_title)) },
+            text = { Text(stringResource(R.string.clear_all_chats_body)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearAllDialog = false
+                        onClearAllChats()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
+                    Text(stringResource(R.string.delete))
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showClearAllDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingsSectionCard(
+    icon: ImageVector,
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+        tonalElevation = 1.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange
+        )
+    }
+}

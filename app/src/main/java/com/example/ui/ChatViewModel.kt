@@ -8,19 +8,26 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AiMode
+import com.example.data.AppSettings
+import com.example.data.AppSettingsRepository
 import com.example.data.ChatMessage
 import com.example.data.ChatRepository
 import com.example.data.Conversation
 import com.example.data.GeminiAiService
+import com.example.data.ResponseLength
+import com.example.data.ThemePreference
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flatMapLatest
@@ -57,6 +64,7 @@ data class ChatComposerState(
 class ChatViewModel(
     private val repository: ChatRepository,
     private val aiService: GeminiAiService,
+    private val settingsRepository: AppSettingsRepository,
     private val currentUserId: String
 ) : ViewModel() {
 
@@ -66,7 +74,28 @@ class ChatViewModel(
     private val _composerState = MutableStateFlow(ChatComposerState())
     val composerState: StateFlow<ChatComposerState> = _composerState.asStateFlow()
 
+    private val _autoSpeakEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val autoSpeakEvents: SharedFlow<String> = _autoSpeakEvents.asSharedFlow()
+
+    val settingsState: StateFlow<AppSettings> = settingsRepository.settingsFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            initialValue = AppSettings()
+        )
+
     private var activeGenerationJob: Job? = null
+    private var hasUserSelectedModeInSession = false
+
+    init {
+        viewModelScope.launch {
+            settingsRepository.settingsFlow.collect { settings ->
+                if (!hasUserSelectedModeInSession && _activeConversationId.value == null) {
+                    _composerState.update { it.copy(selectedMode = settings.defaultMode) }
+                }
+            }
+        }
+    }
 
     val conversationsState: StateFlow<UiState<List<Conversation>>> =
         repository.observeConversations(currentUserId)
@@ -114,6 +143,7 @@ class ChatViewModel(
     fun selectConversation(conversation: Conversation) {
         activeGenerationJob?.cancel()
         _activeConversationId.value = conversation.id
+        hasUserSelectedModeInSession = true
         _composerState.update {
             it.copy(
                 selectedMode = AiMode.fromRaw(conversation.mode),
@@ -129,8 +159,10 @@ class ChatViewModel(
     fun startNewChat() {
         activeGenerationJob?.cancel()
         _activeConversationId.value = null
+        hasUserSelectedModeInSession = false
         _composerState.update {
             it.copy(
+                selectedMode = settingsState.value.defaultMode,
                 attachedImage = null,
                 isGenerating = false,
                 streamingText = "",
@@ -142,6 +174,7 @@ class ChatViewModel(
     }
 
     fun setMode(mode: AiMode) {
+        hasUserSelectedModeInSession = true
         _composerState.update { it.copy(selectedMode = mode) }
         val convId = _activeConversationId.value
         if (convId != null) {
@@ -201,6 +234,7 @@ class ChatViewModel(
         val effectivePrompt = prompt.ifEmpty { "Analyze this image and describe what you see." }
         val imageToSend = state.attachedImage
         val mode = state.selectedMode
+        val settings = settingsState.value
         val existingMessages = (messagesState.value as? UiState.Success)?.data.orEmpty()
 
         activeGenerationJob?.cancel()
@@ -260,7 +294,9 @@ class ChatViewModel(
                     mode = mode,
                     history = existingMessages,
                     prompt = effectivePrompt,
-                    attachedImage = imageToSend
+                    attachedImage = imageToSend,
+                    responseLength = settings.responseLength,
+                    customInstructions = settings.customInstructions
                 ).collect { chunk ->
                     finalReply = chunk.accumulatedText
                     modelUsed = chunk.modelUsed
@@ -281,6 +317,9 @@ class ChatViewModel(
                         modelUsed = modelUsed,
                         hasImage = false
                     )
+                    if (settings.autoSpeakReplies) {
+                        _autoSpeakEvents.tryEmit(finalReply)
+                    }
                 }
 
                 _composerState.update {
@@ -291,18 +330,19 @@ class ChatViewModel(
                     )
                 }
 
-                // Non-blocking structured JSON follow-up suggestions & smart title refinement
-                val suggestions = aiService.generateFollowUpsAndTitle(effectivePrompt, finalReply)
-                if (suggestions != null) {
-                    _composerState.update {
-                        it.copy(followUpSuggestions = suggestions.followUps)
-                    }
-                    if (isFirstTurn && suggestions.suggestedTitle.isNotBlank()) {
-                        repository.updateConversationMeta(
-                            userId = currentUserId,
-                            conversationId = convId,
-                            title = suggestions.suggestedTitle
-                        )
+                if (settings.autoFollowUps) {
+                    val suggestions = aiService.generateFollowUpsAndTitle(effectivePrompt, finalReply)
+                    if (suggestions != null) {
+                        _composerState.update {
+                            it.copy(followUpSuggestions = suggestions.followUps)
+                        }
+                        if (isFirstTurn && suggestions.suggestedTitle.isNotBlank()) {
+                            repository.updateConversationMeta(
+                                userId = currentUserId,
+                                conversationId = convId,
+                                title = suggestions.suggestedTitle
+                            )
+                        }
                     }
                 }
             } catch (e: TimeoutCancellationException) {
@@ -319,12 +359,18 @@ class ChatViewModel(
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Gemini generation failed", e)
+                val baseMsg = e.localizedMessage ?: "Failed to reach Gemini AI."
+                val msg = if (baseMsg.contains("app check", ignoreCase = true)) {
+                    "$baseMsg (${com.example.auth.AppCheckDiagnostics.activeProvider})"
+                } else {
+                    baseMsg
+                }
                 _composerState.update {
                     it.copy(
                         isGenerating = false,
                         streamingText = "",
                         streamingModel = null,
-                        aiError = e.localizedMessage ?: "Failed to reach Gemini AI."
+                        aiError = msg
                     )
                 }
             }
@@ -338,6 +384,7 @@ class ChatViewModel(
         val priorHistory = if (lastUserIndex > 0) messages.subList(0, lastUserIndex) else emptyList()
         val convId = _activeConversationId.value ?: return
         val mode = _composerState.value.selectedMode
+        val settings = settingsState.value
         val cachedImage = _composerState.value.sessionImagesByMessageId[lastUserMsg.id]
 
         if (_composerState.value.isGenerating) return
@@ -360,7 +407,9 @@ class ChatViewModel(
                     mode = mode,
                     history = priorHistory,
                     prompt = lastUserMsg.text,
-                    attachedImage = cachedImage
+                    attachedImage = cachedImage,
+                    responseLength = settings.responseLength,
+                    customInstructions = settings.customInstructions
                 ).collect { chunk ->
                     finalReply = chunk.accumulatedText
                     modelUsed = chunk.modelUsed
@@ -379,6 +428,9 @@ class ChatViewModel(
                         text = finalReply,
                         modelUsed = modelUsed
                     )
+                    if (settings.autoSpeakReplies) {
+                        _autoSpeakEvents.tryEmit(finalReply)
+                    }
                 }
                 _composerState.update {
                     it.copy(isGenerating = false, streamingText = "", streamingModel = null)
@@ -436,6 +488,43 @@ class ChatViewModel(
                 startNewChat()
             }
         }
+    }
+
+    fun clearAllConversations() {
+        viewModelScope.launch {
+            val result = repository.clearAllConversations(currentUserId)
+            if (result.isSuccess) {
+                startNewChat()
+            } else {
+                _composerState.update {
+                    it.copy(aiError = result.exceptionOrNull()?.localizedMessage ?: "Failed to clear history.")
+                }
+            }
+        }
+    }
+
+    fun setTheme(theme: ThemePreference) {
+        viewModelScope.launch { settingsRepository.setTheme(theme) }
+    }
+
+    fun setDefaultMode(mode: AiMode) {
+        viewModelScope.launch { settingsRepository.setDefaultMode(mode) }
+    }
+
+    fun setResponseLength(length: ResponseLength) {
+        viewModelScope.launch { settingsRepository.setResponseLength(length) }
+    }
+
+    fun setCustomInstructions(instructions: String) {
+        viewModelScope.launch { settingsRepository.setCustomInstructions(instructions) }
+    }
+
+    fun setAutoFollowUps(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setAutoFollowUps(enabled) }
+    }
+
+    fun setAutoSpeakReplies(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setAutoSpeakReplies(enabled) }
     }
 
     private fun decodeScaledBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? {

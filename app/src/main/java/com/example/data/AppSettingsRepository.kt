@@ -1,0 +1,107 @@
+package com.example.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import java.io.IOException
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "mini_gemini_settings"
+)
+
+enum class ThemePreference(val label: String) {
+    SYSTEM("System"),
+    DARK("Dark"),
+    LIGHT("Light");
+
+    companion object {
+        fun fromRaw(raw: String?): ThemePreference =
+            entries.firstOrNull { it.name == raw } ?: SYSTEM
+    }
+}
+
+enum class ResponseLength(val label: String, val instructionHint: String) {
+    CONCISE("Concise", "Keep answers crisp, brief, and high-signal unless the user asks for depth."),
+    BALANCED("Balanced", "Provide clear, well-structured answers with practical detail."),
+    DETAILED("Detailed", "Provide thorough, comprehensive explanations with examples and edge cases.");
+
+    companion object {
+        fun fromRaw(raw: String?): ResponseLength =
+            entries.firstOrNull { it.name == raw } ?: BALANCED
+    }
+}
+
+data class AppSettings(
+    val theme: ThemePreference = ThemePreference.SYSTEM,
+    val defaultMode: AiMode = AiMode.CHAT,
+    val responseLength: ResponseLength = ResponseLength.BALANCED,
+    val customInstructions: String = "",
+    val autoFollowUps: Boolean = true,
+    val autoSpeakReplies: Boolean = false
+)
+
+class AppSettingsRepository(context: Context) {
+    private val appContext = context.applicationContext
+
+    private object Keys {
+        val THEME = stringPreferencesKey("theme_preference")
+        val DEFAULT_MODE = stringPreferencesKey("default_ai_mode")
+        val RESPONSE_LENGTH = stringPreferencesKey("response_length")
+        val CUSTOM_INSTRUCTIONS = stringPreferencesKey("custom_instructions")
+        val AUTO_FOLLOW_UPS = booleanPreferencesKey("auto_follow_ups")
+        val AUTO_SPEAK_REPLIES = booleanPreferencesKey("auto_speak_replies")
+    }
+
+    val settingsFlow: Flow<AppSettings> = appContext.dataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { prefs ->
+            AppSettings(
+                theme = ThemePreference.fromRaw(prefs[Keys.THEME]),
+                defaultMode = AiMode.fromRaw(prefs[Keys.DEFAULT_MODE]),
+                responseLength = ResponseLength.fromRaw(prefs[Keys.RESPONSE_LENGTH]),
+                customInstructions = prefs[Keys.CUSTOM_INSTRUCTIONS].orEmpty(),
+                autoFollowUps = prefs[Keys.AUTO_FOLLOW_UPS] ?: true,
+                autoSpeakReplies = prefs[Keys.AUTO_SPEAK_REPLIES] ?: false
+            )
+        }
+
+    suspend fun setTheme(theme: ThemePreference) {
+        appContext.dataStore.edit { it[Keys.THEME] = theme.name }
+    }
+
+    suspend fun setDefaultMode(mode: AiMode) {
+        appContext.dataStore.edit { it[Keys.DEFAULT_MODE] = mode.name }
+    }
+
+    suspend fun setResponseLength(length: ResponseLength) {
+        appContext.dataStore.edit { it[Keys.RESPONSE_LENGTH] = length.name }
+    }
+
+    suspend fun setCustomInstructions(instructions: String) {
+        appContext.dataStore.edit {
+            it[Keys.CUSTOM_INSTRUCTIONS] = instructions.trim().take(500)
+        }
+    }
+
+    suspend fun setAutoFollowUps(enabled: Boolean) {
+        appContext.dataStore.edit { it[Keys.AUTO_FOLLOW_UPS] = enabled }
+    }
+
+    suspend fun setAutoSpeakReplies(enabled: Boolean) {
+        appContext.dataStore.edit { it[Keys.AUTO_SPEAK_REPLIES] = enabled }
+    }
+}

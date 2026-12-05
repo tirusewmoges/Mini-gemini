@@ -10,6 +10,7 @@ import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.TextPart
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
@@ -50,10 +51,14 @@ data class AiStreamChunk(
 
 class GeminiAiService {
 
-    private fun systemInstructionFor(mode: AiMode): Content {
-        val text = when (mode) {
+    private fun systemInstructionFor(
+        mode: AiMode,
+        responseLength: ResponseLength,
+        customInstructions: String
+    ): Content {
+        val base = when (mode) {
             AiMode.CHAT ->
-                "You are Mini Gemini, a sharp, helpful, and concise AI assistant. Use clear formatting, code blocks when helpful, and accurate answers."
+                "You are Mini Gemini, a sharp, helpful, and intelligent AI assistant. Use clear formatting, code blocks when helpful, and accurate answers."
             AiMode.REASON ->
                 "You are Mini Gemini in Deep Think mode. Reason carefully step by step, verify logic and edge cases, and present structured, well-reasoned answers."
             AiMode.FAST ->
@@ -61,13 +66,24 @@ class GeminiAiService {
             AiMode.CREATIVE ->
                 "You are Mini Gemini in Creative mode. Bring fresh angles, vivid storytelling, structured brainstorming, and original ideas."
         }
-        return content { text(text) }
+        val combined = buildString {
+            append(base)
+            append(" ")
+            append(responseLength.instructionHint)
+            if (customInstructions.isNotBlank()) {
+                append("\n\nUser preferences & instructions: ")
+                append(customInstructions.trim())
+            }
+        }
+        return content { text(combined) }
     }
 
     private fun buildModel(
         modelName: String,
         level: ThinkingLevel,
-        mode: AiMode
+        mode: AiMode,
+        responseLength: ResponseLength,
+        customInstructions: String
     ): GenerativeModel = Firebase.ai.generativeModel(
         modelName = modelName,
         generationConfig = generationConfig {
@@ -75,19 +91,15 @@ class GeminiAiService {
                 thinkingLevel = level
             }
         },
-        systemInstruction = systemInstructionFor(mode)
+        systemInstruction = systemInstructionFor(mode, responseLength, customInstructions)
     )
 
-    private val chatPrimary by lazy { buildModel(PRIMARY_MODEL, ThinkingLevel.LOW, AiMode.CHAT) }
-    private val chatFallback by lazy { buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, AiMode.CHAT) }
-
-    private val reasonPrimary by lazy { buildModel(PRIMARY_MODEL, ThinkingLevel.MEDIUM, AiMode.REASON) }
-    private val reasonFallback by lazy { buildModel(FALLBACK_MODEL, ThinkingLevel.LOW, AiMode.REASON) }
-
-    private val creativePrimary by lazy { buildModel(PRIMARY_MODEL, ThinkingLevel.LOW, AiMode.CREATIVE) }
-    private val creativeFallback by lazy { buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, AiMode.CREATIVE) }
-
-    private val fastPrimary by lazy { buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, AiMode.FAST) }
+    private val defaultChatPrimary by lazy {
+        buildModel(PRIMARY_MODEL, ThinkingLevel.LOW, AiMode.CHAT, ResponseLength.BALANCED, "")
+    }
+    private val defaultChatFallback by lazy {
+        buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, AiMode.CHAT, ResponseLength.BALANCED, "")
+    }
 
     private val suggestionsSchema by lazy {
         Schema.obj(
@@ -126,11 +138,27 @@ class GeminiAiService {
         )
     }
 
-    private fun modelsFor(mode: AiMode): Pair<GenerativeModel, GenerativeModel?> = when (mode) {
-        AiMode.CHAT -> chatPrimary to chatFallback
-        AiMode.REASON -> reasonPrimary to reasonFallback
-        AiMode.CREATIVE -> creativePrimary to creativeFallback
-        AiMode.FAST -> fastPrimary to null
+    private fun modelsFor(
+        mode: AiMode,
+        responseLength: ResponseLength,
+        customInstructions: String
+    ): Pair<GenerativeModel, GenerativeModel?> {
+        if (mode == AiMode.CHAT && responseLength == ResponseLength.BALANCED && customInstructions.isBlank()) {
+            return defaultChatPrimary to defaultChatFallback
+        }
+        return when (mode) {
+            AiMode.CHAT ->
+                buildModel(PRIMARY_MODEL, ThinkingLevel.LOW, mode, responseLength, customInstructions) to
+                    buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, mode, responseLength, customInstructions)
+            AiMode.REASON ->
+                buildModel(PRIMARY_MODEL, ThinkingLevel.MEDIUM, mode, responseLength, customInstructions) to
+                    buildModel(FALLBACK_MODEL, ThinkingLevel.LOW, mode, responseLength, customInstructions)
+            AiMode.CREATIVE ->
+                buildModel(PRIMARY_MODEL, ThinkingLevel.LOW, mode, responseLength, customInstructions) to
+                    buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, mode, responseLength, customInstructions)
+            AiMode.FAST ->
+                buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, mode, responseLength, customInstructions) to null
+        }
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -151,9 +179,9 @@ class GeminiAiService {
     private suspend fun <T> runWithFallback(
         primary: GenerativeModel,
         fallback: GenerativeModel?,
+        primaryName: String,
         block: suspend (GenerativeModel, String) -> T
     ): T {
-        val primaryName = if (primary === fastPrimary) FALLBACK_MODEL else PRIMARY_MODEL
         try {
             return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary, primaryName) }
         } catch (e: TimeoutCancellationException) {
@@ -175,9 +203,12 @@ class GeminiAiService {
         mode: AiMode,
         history: List<ChatMessage>,
         prompt: String,
-        attachedImage: Bitmap?
+        attachedImage: Bitmap?,
+        responseLength: ResponseLength = ResponseLength.BALANCED,
+        customInstructions: String = ""
     ): Flow<AiStreamChunk> = flow {
-        val (primary, fallback) = modelsFor(mode)
+        val (primary, fallback) = modelsFor(mode, responseLength, customInstructions)
+        val primaryName = if (mode == AiMode.FAST) FALLBACK_MODEL else PRIMARY_MODEL
         val sdkHistory = history
             .takeLast(16)
             .filter { it.text.isNotBlank() }
@@ -186,14 +217,14 @@ class GeminiAiService {
                 content(role) { text(msg.text) }
             }
 
-        runWithFallback(primary, fallback) { model, modelName ->
+        runWithFallback(primary, fallback, primaryName) { model, modelName ->
             val buffer = StringBuilder()
             if (attachedImage != null) {
                 val promptContent = content("user") {
                     if (sdkHistory.isNotEmpty()) {
                         val recentSummary = sdkHistory.takeLast(4).joinToString("\n") { entry ->
                             val speaker = entry.role ?: "user"
-                            val body = entry.parts.filterIsInstance<com.google.firebase.ai.type.TextPart>()
+                            val body = entry.parts.filterIsInstance<TextPart>()
                                 .joinToString(" ") { it.text }
                             "$speaker: $body"
                         }
@@ -238,7 +269,11 @@ class GeminiAiService {
                 Assistant: ${modelReply.take(800)}
             """.trimIndent()
 
-            val jsonString = runWithFallback(suggestionsPrimary, suggestionsFallback) { model, _ ->
+            val jsonString = runWithFallback(
+                suggestionsPrimary,
+                suggestionsFallback,
+                PRIMARY_MODEL
+            ) { model, _ ->
                 val buffer = StringBuilder()
                 model.generateContentStream(analysisPrompt).collect { chunk ->
                     buffer.append(chunk.text.orEmpty())

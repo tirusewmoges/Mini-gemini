@@ -9,18 +9,26 @@
     <string name="ask_gemini_hint">Ask Mini Gemini anything…</string>
     <string name="attach_image">Attach image</string>
     <string name="remove_image">Remove attached image</string>
+    <string name="voice_input">Voice input</string>
     <string name="send_prompt">Send prompt</string>
     <string name="open_history">Open chat history</string>
+    <string name="settings">Settings</string>
     <string name="account_menu">Account menu</string>
     <string name="copy_message">Copy message</string>
+    <string name="share_message">Share message</string>
+    <string name="read_aloud">Read aloud</string>
+    <string name="stop_reading">Stop reading</string>
     <string name="copied_to_clipboard">Copied to clipboard</string>
     <string name="regenerate_reply">Regenerate response</string>
     <string name="search_chats_hint">Search conversations…</string>
     <string name="no_chats_yet">No conversations yet. Start a prompt to sync your first thread.</string>
     <string name="delete_chat_title">Delete conversation?</string>
     <string name="delete_chat_body">This permanently removes this thread and its messages from your account.</string>
+    <string name="clear_all_chats_title">Clear all conversations?</string>
+    <string name="clear_all_chats_body">This permanently deletes all synced conversations from your account.</string>
     <string name="rename_chat_title">Rename conversation</string>
     <string name="cancel">Cancel</string>
     <string name="delete">Delete</string>
     <string name="save">Save</string>
+    <string name="back">Back</string>
 </resources>
