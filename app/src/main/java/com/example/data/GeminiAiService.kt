@@ -6,8 +6,10 @@ import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.ImagePart
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.TextPart
@@ -27,8 +29,10 @@ import org.json.JSONObject
 private const val TAG = "GeminiAiService"
 private const val PRIMARY_MODEL = "gemini-4-hydrogen"
 private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
+private const val IMAGE_GEN_MODEL = "gemini-nano-banana-2.1"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val IMAGE_GEN_TIMEOUT_MS = 60_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -42,6 +46,11 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "rate limit",
     "too many requests",
     "deadline exceeded",
+)
+
+private val EXPLICIT_IMAGE_GEN_REGEX = Regex(
+    "^(?:please\\s+)?(?:generate|create|make|draw|paint|sketch|render|design)\\s+(?:me\\s+)?(?:a|an|the)?\\s*(?:picture|image|photo|illustration|drawing|artwork|portrait|wallpaper|poster|icon|logo)\\b",
+    RegexOption.IGNORE_CASE
 )
 
 data class AiStreamChunk(
@@ -58,13 +67,15 @@ class GeminiAiService {
     ): Content {
         val base = when (mode) {
             AiMode.CHAT ->
-                "You are Mini Gemini, a sharp, helpful, and intelligent AI assistant. Use clear formatting, code blocks when helpful, and accurate answers."
+                "You are Mini Gemini, a sharp, capable multimodal AI assistant. Mini Gemini supports image generation (via Imagine mode / Nano Banana 2.1), file & PDF analysis, and in-app voice input. Use clear formatting, code blocks when helpful, and accurate answers."
             AiMode.REASON ->
                 "You are Mini Gemini in Deep Think mode. Reason carefully step by step, verify logic and edge cases, and present structured, well-reasoned answers."
             AiMode.FAST ->
                 "You are Mini Gemini in Quick mode. Deliver crisp, direct, high-signal answers with minimal filler."
             AiMode.CREATIVE ->
                 "You are Mini Gemini in Creative mode. Bring fresh angles, vivid storytelling, structured brainstorming, and original ideas."
+            AiMode.IMAGE ->
+                "You are Mini Gemini in Imagine mode powered by Gemini Nano Banana 2.1 for picture generation and editing."
         }
         val combined = buildString {
             append(base)
@@ -99,6 +110,15 @@ class GeminiAiService {
     }
     private val defaultChatFallback by lazy {
         buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, AiMode.CHAT, ResponseLength.BALANCED, "")
+    }
+
+    private val imageGenModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = IMAGE_GEN_MODEL,
+            generationConfig = generationConfig {
+                responseModalities = listOf(ResponseModality.IMAGE)
+            }
+        )
     }
 
     private val suggestionsSchema by lazy {
@@ -147,9 +167,9 @@ class GeminiAiService {
             return defaultChatPrimary to defaultChatFallback
         }
         return when (mode) {
-            AiMode.CHAT ->
-                buildModel(PRIMARY_MODEL, ThinkingLevel.LOW, mode, responseLength, customInstructions) to
-                    buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, mode, responseLength, customInstructions)
+            AiMode.CHAT, AiMode.IMAGE ->
+                buildModel(PRIMARY_MODEL, ThinkingLevel.LOW, AiMode.CHAT, responseLength, customInstructions) to
+                    buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, AiMode.CHAT, responseLength, customInstructions)
             AiMode.REASON ->
                 buildModel(PRIMARY_MODEL, ThinkingLevel.MEDIUM, mode, responseLength, customInstructions) to
                     buildModel(FALLBACK_MODEL, ThinkingLevel.LOW, mode, responseLength, customInstructions)
@@ -158,6 +178,67 @@ class GeminiAiService {
                     buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, mode, responseLength, customInstructions)
             AiMode.FAST ->
                 buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, mode, responseLength, customInstructions) to null
+        }
+    }
+
+    fun shouldAutoRouteToImageGen(
+        selectedMode: AiMode,
+        prompt: String,
+        hasAttachedFile: Boolean,
+        hasVoiceAudio: Boolean
+    ): Boolean {
+        if (selectedMode == AiMode.IMAGE) return true
+        if (hasAttachedFile || hasVoiceAudio) return false
+        val trimmed = prompt.trim()
+        if (trimmed.contains("why", ignoreCase = true) && trimmed.contains("?", ignoreCase = true)) {
+            return false
+        }
+        return EXPLICIT_IMAGE_GEN_REGEX.containsMatchIn(trimmed)
+    }
+
+    suspend fun generateOrEditImage(
+        prompt: String,
+        inputBitmap: Bitmap?
+    ): GeneratedImageResult {
+        val response = withTimeout(IMAGE_GEN_TIMEOUT_MS) {
+            if (inputBitmap != null) {
+                imageGenModel.generateContent(
+                    content("user") {
+                        image(inputBitmap)
+                        text(prompt)
+                    }
+                )
+            } else {
+                imageGenModel.generateContent(prompt)
+            }
+        }
+        val parts = response.candidates.firstOrNull()?.content?.parts.orEmpty()
+        val imagePart = parts.filterIsInstance<ImagePart>().firstOrNull()
+        val bitmap = imagePart?.image
+            ?: throw IllegalStateException("No image was returned by Gemini Nano Banana 2.1.")
+        val textNote = parts.filterIsInstance<TextPart>()
+            .joinToString("\n") { it.text }
+            .trim()
+        val caption = textNote.ifBlank { "Generated picture for: \"${prompt.take(120)}\"" }
+        return GeneratedImageResult(
+            bitmap = bitmap,
+            caption = caption,
+            modelUsed = IMAGE_GEN_MODEL
+        )
+    }
+
+    suspend fun transcribeVoiceAudio(audioBytes: ByteArray): String {
+        val prompt = content("user") {
+            inlineData(audioBytes, "audio/mp4")
+            text("Transcribe the spoken audio accurately into plain text. Return only the transcription words with normal punctuation and no extra commentary.")
+        }
+        return runWithFallback(
+            defaultChatFallback,
+            defaultChatPrimary,
+            FALLBACK_MODEL
+        ) { model, _ ->
+            val response = model.generateContent(prompt)
+            response.text.orEmpty().trim()
         }
     }
 
@@ -203,7 +284,9 @@ class GeminiAiService {
         mode: AiMode,
         history: List<ChatMessage>,
         prompt: String,
-        attachedImage: Bitmap?,
+        attachedImage: Bitmap? = null,
+        attachedFile: AttachedFileData? = null,
+        recordedVoiceAudio: ByteArray? = null,
         responseLength: ResponseLength = ResponseLength.BALANCED,
         customInstructions: String = ""
     ): Flow<AiStreamChunk> = flow {
@@ -217,22 +300,53 @@ class GeminiAiService {
                 content(role) { text(msg.text) }
             }
 
+        val hasMultimodalPayload =
+            attachedImage != null || attachedFile != null || recordedVoiceAudio != null
+
         runWithFallback(primary, fallback, primaryName) { model, modelName ->
             val buffer = StringBuilder()
-            if (attachedImage != null) {
+            if (hasMultimodalPayload) {
                 val promptContent = content("user") {
-                    if (sdkHistory.isNotEmpty()) {
+                    val contextPrefix = if (sdkHistory.isNotEmpty()) {
                         val recentSummary = sdkHistory.takeLast(4).joinToString("\n") { entry ->
                             val speaker = entry.role ?: "user"
                             val body = entry.parts.filterIsInstance<TextPart>()
                                 .joinToString(" ") { it.text }
                             "$speaker: $body"
                         }
-                        text("Recent context:\n$recentSummary\n\nCurrent request: $prompt")
+                        "Recent conversation context:\n$recentSummary\n\n"
                     } else {
-                        text(prompt)
+                        ""
                     }
-                    image(attachedImage)
+
+                    val fileTextBlock = if (attachedFile?.kind == AttachmentKind.TEXT_DOCUMENT &&
+                        !attachedFile.extractedText.isNullOrBlank()
+                    ) {
+                        "Attached file (${attachedFile.name}, ${attachedFile.mimeType}):\n```\n${attachedFile.extractedText}\n```\n\n"
+                    } else {
+                        ""
+                    }
+
+                    text("${contextPrefix}${fileTextBlock}User request: $prompt")
+
+                    if (attachedImage != null) {
+                        image(attachedImage)
+                    }
+                    if (attachedFile != null) {
+                        when (attachedFile.kind) {
+                            AttachmentKind.IMAGE -> attachedFile.bitmap?.let { image(it) }
+                            AttachmentKind.BINARY_INLINE -> {
+                                val bytes = attachedFile.bytes
+                                if (bytes != null) {
+                                    inlineData(bytes, attachedFile.mimeType)
+                                }
+                            }
+                            AttachmentKind.TEXT_DOCUMENT -> Unit
+                        }
+                    }
+                    if (recordedVoiceAudio != null) {
+                        inlineData(recordedVoiceAudio, "audio/mp4")
+                    }
                 }
                 model.generateContentStream(promptContent).collect { chunk ->
                     val delta = chunk.text

@@ -54,12 +54,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.auth.AppCheckDiagnostics
+import com.example.auth.hasCustomDebugToken
+import com.example.auth.saveCustomDebugToken
 import com.example.auth.verifyAppCheckTokenStatus
 import kotlinx.coroutines.launch
 import com.example.data.AiMode
@@ -85,6 +88,7 @@ fun SettingsScreen(
 ) {
     BackHandler(onBack = onBack)
 
+    val context = LocalContext.current
     var instructionDraft by remember(settings.customInstructions) {
         mutableStateOf(settings.customInstructions)
     }
@@ -93,6 +97,8 @@ fun SettingsScreen(
         mutableStateOf("Provider: ${AppCheckDiagnostics.activeProvider}")
     }
     var isTestingAppCheck by remember { mutableStateOf(false) }
+    var showDebugTokenInput by remember { mutableStateOf(hasCustomDebugToken(context)) }
+    var customDebugTokenDraft by remember { mutableStateOf("") }
     val coroutineScope = rememberCoroutineScope()
 
     Scaffold(
@@ -355,25 +361,73 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.secondary
                         )
                         Text(
-                            text = "Models: gemini-4-hydrogen with gemini-3.5-flash-lite failover",
+                            text = "Models: gemini-4-hydrogen, gemini-3.5-flash-lite, gemini-nano-banana-2.1",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        OutlinedButton(
-                            onClick = {
-                                if (!isTestingAppCheck) {
-                                    isTestingAppCheck = true
-                                    appCheckStatusText = "Testing (${AppCheckDiagnostics.activeProvider})..."
-                                    coroutineScope.launch {
-                                        appCheckStatusText = verifyAppCheckTokenStatus()
-                                        isTestingAppCheck = false
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (!isTestingAppCheck) {
+                                        isTestingAppCheck = true
+                                        appCheckStatusText = "Testing (${AppCheckDiagnostics.activeProvider})..."
+                                        coroutineScope.launch {
+                                            appCheckStatusText = verifyAppCheckTokenStatus(context)
+                                            isTestingAppCheck = false
+                                        }
+                                    }
+                                },
+                                enabled = !isTestingAppCheck,
+                                modifier = Modifier.testTag("test_app_check_button")
+                            ) {
+                                Text(if (isTestingAppCheck) "Testing…" else "Test App Check")
+                            }
+                            TextButton(
+                                onClick = { showDebugTokenInput = !showDebugTokenInput }
+                            ) {
+                                Text(if (showDebugTokenInput) "Hide debug token" else "Use debug token")
+                            }
+                        }
+
+                        if (showDebugTokenInput) {
+                            OutlinedTextField(
+                                value = customDebugTokenDraft,
+                                onValueChange = { customDebugTokenDraft = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = { Text("Paste Firebase Console App Check debug UUID") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                            ) {
+                                if (hasCustomDebugToken(context)) {
+                                    TextButton(
+                                        onClick = {
+                                            customDebugTokenDraft = ""
+                                            saveCustomDebugToken(context, "")
+                                            appCheckStatusText = "Switched back to ${AppCheckDiagnostics.activeProvider}"
+                                        }
+                                    ) {
+                                        Text("Reset to reCAPTCHA")
                                     }
                                 }
-                            },
-                            enabled = !isTestingAppCheck,
-                            modifier = Modifier.testTag("test_app_check_button")
-                        ) {
-                            Text(if (isTestingAppCheck) "Testing App Check…" else "Test App Check")
+                                Button(
+                                    onClick = {
+                                        saveCustomDebugToken(context, customDebugTokenDraft)
+                                        coroutineScope.launch {
+                                            appCheckStatusText = verifyAppCheckTokenStatus(context)
+                                        }
+                                    },
+                                    enabled = customDebugTokenDraft.isNotBlank()
+                                ) {
+                                    Text("Apply token")
+                                }
+                            }
                         }
                     }
                 }

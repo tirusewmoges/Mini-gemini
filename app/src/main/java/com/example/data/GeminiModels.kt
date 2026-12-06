@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.graphics.Bitmap
 import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
@@ -35,6 +36,12 @@ enum class AiMode(
         shortLabel = "Creative",
         description = "Brainstorming & writing",
         badgeModelName = "Gemini 4 Hydrogen • Creative"
+    ),
+    IMAGE(
+        displayName = "Imagine",
+        shortLabel = "Imagine",
+        description = "Generate & edit pictures",
+        badgeModelName = "Gemini Nano Banana 2.1"
     );
 
     companion object {
@@ -43,6 +50,35 @@ enum class AiMode(
         }
     }
 }
+
+enum class AttachmentKind {
+    IMAGE,
+    TEXT_DOCUMENT,
+    BINARY_INLINE
+}
+
+data class AttachedFileData(
+    val name: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val kind: AttachmentKind,
+    val bitmap: Bitmap? = null,
+    val bytes: ByteArray? = null,
+    val extractedText: String? = null
+) {
+    val readableSize: String
+        get() = when {
+            sizeBytes < 1024L -> "$sizeBytes B"
+            sizeBytes < 1024L * 1024L -> "${sizeBytes / 1024L} KB"
+            else -> String.format(java.util.Locale.US, "%.1f MB", sizeBytes / (1024.0 * 1024.0))
+        }
+}
+
+data class GeneratedImageResult(
+    val bitmap: Bitmap,
+    val caption: String,
+    val modelUsed: String
+)
 
 @Keep
 @IgnoreExtraProperties

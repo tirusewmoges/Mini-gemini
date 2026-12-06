@@ -28,7 +28,7 @@ service cloud.firestore {
     function isValidConversation(data, userId) {
       return data.userId is string && data.userId == userId &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
-             data.mode is string && data.mode in ['CHAT', 'REASON', 'FAST', 'CREATIVE'] &&
+             data.mode is string && data.mode in ['CHAT', 'REASON', 'FAST', 'CREATIVE', 'IMAGE'] &&
              data.lastMessagePreview is string && data.lastMessagePreview.size() <= 300 &&
              data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 10000 &&
              data.pinned is bool &&

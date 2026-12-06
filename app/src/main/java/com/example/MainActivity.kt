@@ -103,6 +103,7 @@ fun AppNavigation(
                         val databaseId = app.getString(R.string.firestore_database_id)
                         val db = FirebaseFirestore.getInstance(databaseId)
                         ChatViewModel(
+                            appContext = app.applicationContext,
                             repository = ChatRepository(db),
                             aiService = GeminiAiService(),
                             settingsRepository = settingsRepository,

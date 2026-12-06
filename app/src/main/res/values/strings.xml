@@ -8,9 +8,13 @@
     <string name="new_chat">New chat</string>
     <string name="ask_gemini_hint">Ask Mini Gemini anything…</string>
     <string name="attach_image">Attach image</string>
+    <string name="attach_file">Upload file</string>
     <string name="remove_image">Remove attached image</string>
-    <string name="voice_input">Voice input</string>
+    <string name="remove_file">Remove attached file</string>
+    <string name="voice_input">Record voice in app</string>
     <string name="send_prompt">Send prompt</string>
+    <string name="save_image">Save picture</string>
+    <string name="share_image">Share picture</string>
     <string name="open_history">Open chat history</string>
     <string name="settings">Settings</string>
     <string name="account_menu">Account menu</string>

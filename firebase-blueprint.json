@@ -15,7 +15,7 @@
         },
         "mode": {
           "type": "string",
-          "enum": ["CHAT", "REASON", "FAST", "CREATIVE"],
+          "enum": ["CHAT", "REASON", "FAST", "CREATIVE", "IMAGE"],
           "description": "Selected Gemini intelligence mode."
         },
         "lastMessagePreview": {

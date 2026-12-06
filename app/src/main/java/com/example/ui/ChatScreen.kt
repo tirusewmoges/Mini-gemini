@@ -1,9 +1,9 @@
 package com.example.ui
 
-import android.app.Activity
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,20 +22,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -45,28 +41,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -90,8 +83,6 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDrawerState
@@ -122,14 +113,18 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.auth.signOut
 import com.example.data.AiMode
 import com.example.data.ChatMessage
+import com.example.data.MediaStorageHelper
 import com.google.firebase.auth.FirebaseUser
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -203,9 +198,17 @@ fun ChatScreen(
         }
     }
 
+    var pendingBitmapToSave by remember { mutableStateOf<Bitmap?>(null) }
+
     LaunchedEffect(viewModel) {
         viewModel.autoSpeakEvents.collect { reply ->
             speakText("auto_${reply.hashCode()}", reply)
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.transcribedVoiceEvents.collect { spoken ->
+            promptDraft = if (promptDraft.isBlank()) spoken else "$promptDraft $spoken"
         }
     }
 
@@ -213,38 +216,56 @@ fun ChatScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            viewModel.attachImageFromUri(context, uri)
+            viewModel.attachImageFromUri(uri)
         }
     }
 
-    val speechLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val spoken = result.data
-                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()
-                ?.trim()
-            if (!spoken.isNullOrEmpty()) {
-                promptDraft = if (promptDraft.isBlank()) spoken else "$promptDraft $spoken"
-            }
+    val filePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.attachFileFromUri(uri)
         }
     }
 
-    val launchVoiceInput: () -> Unit = {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-            )
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak to Mini Gemini")
-        }
-        try {
-            speechLauncher.launch(intent)
-        } catch (_: Exception) {
+    val saveImageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/png")
+    ) { uri ->
+        val bmp = pendingBitmapToSave
+        pendingBitmapToSave = null
+        if (uri != null && bmp != null) {
             scope.launch {
-                snackbarHostState.showSnackbar("Voice input is unavailable on this device.")
+                val ok = withContext(Dispatchers.IO) {
+                    MediaStorageHelper.writeBitmapToUri(context, uri, bmp)
+                }
+                snackbarHostState.showSnackbar(
+                    if (ok) "Picture saved." else "Could not save picture."
+                )
             }
+        }
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.startVoiceRecording()
+        } else {
+            scope.launch {
+                snackbarHostState.showSnackbar("Microphone permission is needed for in-app voice input.")
+            }
+        }
+    }
+
+    val launchInAppVoiceInput: () -> Unit = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            viewModel.startVoiceRecording()
+        } else {
+            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -254,6 +275,29 @@ fun ChatScreen(
             putExtra(Intent.EXTRA_TEXT, text)
         }
         context.startActivity(Intent.createChooser(sendIntent, "Share Gemini response"))
+    }
+
+    val shareImage: (Bitmap) -> Unit = { bitmap ->
+        scope.launch {
+            val uri = withContext(Dispatchers.IO) {
+                MediaStorageHelper.createShareImageUri(context, bitmap)
+            }
+            if (uri != null) {
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(shareIntent, "Share generated picture"))
+            } else {
+                snackbarHostState.showSnackbar("Unable to prepare picture for sharing.")
+            }
+        }
+    }
+
+    val saveImage: (Bitmap) -> Unit = { bitmap ->
+        pendingBitmapToSave = bitmap
+        saveImageLauncher.launch("mini_gemini_${System.currentTimeMillis()}.png")
     }
 
     val performSignOut: () -> Unit = {
@@ -312,13 +356,34 @@ fun ChatScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
-                    onVoiceInput = launchVoiceInput,
+                    onPickFile = {
+                        filePickerLauncher.launch(
+                            arrayOf(
+                                "application/pdf",
+                                "text/*",
+                                "application/json",
+                                "application/xml",
+                                "audio/*",
+                                "image/*"
+                            )
+                        )
+                    },
+                    onStartVoiceRecording = launchInAppVoiceInput,
+                    onCancelVoiceRecording = viewModel::cancelVoiceRecording,
+                    onTranscribeVoiceRecording = viewModel::stopAndTranscribeVoice,
+                    onSendVoiceRecording = {
+                        viewModel.stopAndSendVoiceMessage(promptDraft)
+                        promptDraft = ""
+                    },
                     onClearImage = viewModel::clearAttachedImage,
+                    onClearFile = viewModel::clearAttachedFile,
                     onSelectMode = viewModel::setMode,
                     onNewChat = viewModel::startNewChat,
                     onRegenerate = viewModel::regenerateLastResponse,
                     onSpeakMessage = speakText,
                     onShareMessage = shareText,
+                    onSaveImage = saveImage,
+                    onShareImage = shareImage,
                     onDismissError = viewModel::dismissAiError,
                     onAccountClick = { showAccountDialog = true },
                     snackbarHostState = snackbarHostState,
@@ -386,13 +451,34 @@ fun ChatScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
-                    onVoiceInput = launchVoiceInput,
+                    onPickFile = {
+                        filePickerLauncher.launch(
+                            arrayOf(
+                                "application/pdf",
+                                "text/*",
+                                "application/json",
+                                "application/xml",
+                                "audio/*",
+                                "image/*"
+                            )
+                        )
+                    },
+                    onStartVoiceRecording = launchInAppVoiceInput,
+                    onCancelVoiceRecording = viewModel::cancelVoiceRecording,
+                    onTranscribeVoiceRecording = viewModel::stopAndTranscribeVoice,
+                    onSendVoiceRecording = {
+                        viewModel.stopAndSendVoiceMessage(promptDraft)
+                        promptDraft = ""
+                    },
                     onClearImage = viewModel::clearAttachedImage,
+                    onClearFile = viewModel::clearAttachedFile,
                     onSelectMode = viewModel::setMode,
                     onNewChat = viewModel::startNewChat,
                     onRegenerate = viewModel::regenerateLastResponse,
                     onSpeakMessage = speakText,
                     onShareMessage = shareText,
+                    onSaveImage = saveImage,
+                    onShareImage = shareImage,
                     onDismissError = viewModel::dismissAiError,
                     onAccountClick = { showAccountDialog = true },
                     snackbarHostState = snackbarHostState,
@@ -433,13 +519,20 @@ private fun ChatMainPane(
     onSendPrompt: (String) -> Unit,
     onStopGenerating: () -> Unit,
     onPickImage: () -> Unit,
-    onVoiceInput: () -> Unit,
+    onPickFile: () -> Unit,
+    onStartVoiceRecording: () -> Unit,
+    onCancelVoiceRecording: () -> Unit,
+    onTranscribeVoiceRecording: () -> Unit,
+    onSendVoiceRecording: () -> Unit,
     onClearImage: () -> Unit,
+    onClearFile: () -> Unit,
     onSelectMode: (AiMode) -> Unit,
     onNewChat: () -> Unit,
     onRegenerate: () -> Unit,
     onSpeakMessage: (String, String) -> Unit,
     onShareMessage: (String) -> Unit,
+    onSaveImage: (Bitmap) -> Unit,
+    onShareImage: (Bitmap) -> Unit,
     onDismissError: () -> Unit,
     onAccountClick: () -> Unit,
     snackbarHostState: SnackbarHostState,
@@ -474,8 +567,13 @@ private fun ChatMainPane(
                 onPromptChange = onPromptChange,
                 onSelectMode = onSelectMode,
                 onPickImage = onPickImage,
-                onVoiceInput = onVoiceInput,
+                onPickFile = onPickFile,
+                onStartVoiceRecording = onStartVoiceRecording,
+                onCancelVoiceRecording = onCancelVoiceRecording,
+                onTranscribeVoiceRecording = onTranscribeVoiceRecording,
+                onSendVoiceRecording = onSendVoiceRecording,
                 onClearImage = onClearImage,
+                onClearFile = onClearFile,
                 onSend = { onSendPrompt(promptDraft) },
                 onStop = onStopGenerating
             )
@@ -509,6 +607,7 @@ private fun ChatMainPane(
                     .align(Alignment.TopCenter)
             ) {
                 AnimatedVisibility(visible = composerState.aiError != null) {
+                    val errorMsg = composerState.aiError.orEmpty()
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -521,7 +620,7 @@ private fun ChatMainPane(
                         Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ErrorOutline,
@@ -529,11 +628,22 @@ private fun ChatMainPane(
                                 tint = MaterialTheme.colorScheme.onErrorContainer
                             )
                             Text(
-                                text = composerState.aiError.orEmpty(),
+                                text = errorMsg,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.weight(1f)
                             )
+                            if (errorMsg.contains("app check", ignoreCase = true) ||
+                                errorMsg.contains("recaptcha", ignoreCase = true)
+                            ) {
+                                TextButton(onClick = onOpenSettings) {
+                                    Text(
+                                        text = "Fix",
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
                             IconButton(
                                 onClick = onDismissError,
                                 modifier = Modifier.size(32.dp)
@@ -594,6 +704,8 @@ private fun ChatMainPane(
                                 onRegenerate = onRegenerate,
                                 onSpeakMessage = onSpeakMessage,
                                 onShareMessage = onShareMessage,
+                                onSaveImage = onSaveImage,
+                                onShareImage = onShareImage,
                                 onSuggestionClick = { suggestion ->
                                     onSendPrompt(suggestion)
                                 },
@@ -733,6 +845,11 @@ private fun WelcomeEmptyState(
     val starters = remember {
         listOf(
             StarterPrompt(
+                icon = Icons.Rounded.AutoFixHigh,
+                title = "Generate a picture",
+                prompt = "Generate a picture of a glowing cyberpunk skyline reflected in rain puddles at night"
+            ),
+            StarterPrompt(
                 icon = Icons.Rounded.Code,
                 title = "Write clean Kotlin",
                 prompt = "Write a clean Kotlin Coroutine retry helper with exponential backoff."
@@ -741,11 +858,6 @@ private fun WelcomeEmptyState(
                 icon = Icons.Rounded.Psychology,
                 title = "Think through a plan",
                 prompt = "Help me design a 4-week study plan to master Jetpack Compose and system design."
-            ),
-            StarterPrompt(
-                icon = Icons.Rounded.Brush,
-                title = "Brainstorm creative ideas",
-                prompt = "Give me 5 original weekend side-project app ideas that solve real everyday problems."
             ),
             StarterPrompt(
                 icon = Icons.Rounded.Bolt,
@@ -888,6 +1000,8 @@ private fun MessageFeed(
     onRegenerate: () -> Unit,
     onSpeakMessage: (String, String) -> Unit,
     onShareMessage: (String) -> Unit,
+    onSaveImage: (Bitmap) -> Unit,
+    onShareImage: (Bitmap) -> Unit,
     onSuggestionClick: (String) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -921,9 +1035,11 @@ private fun MessageFeed(
             } else {
                 val isLastModelMessage = index == messages.lastIndex && !composerState.isGenerating
                 val msgKey = message.id.ifBlank { "msg_$index" }
+                val generatedBitmap = composerState.sessionImagesByMessageId[message.id]
                 ModelMessageCard(
                     text = message.text,
                     modelLabel = message.modelUsed ?: "gemini-4-hydrogen",
+                    generatedBitmap = generatedBitmap,
                     isStreaming = false,
                     isSpeaking = speakingMessageKey == msgKey,
                     showRegenerate = isLastModelMessage,
@@ -933,6 +1049,8 @@ private fun MessageFeed(
                     },
                     onSpeak = { onSpeakMessage(msgKey, message.text) },
                     onShare = { onShareMessage(message.text) },
+                    onSaveImage = { generatedBitmap?.let(onSaveImage) },
+                    onShareImage = { generatedBitmap?.let(onShareImage) },
                     onCopyCode = { onShowMessage(copiedLabel) },
                     onRegenerate = onRegenerate
                 )
@@ -941,18 +1059,25 @@ private fun MessageFeed(
 
         if (composerState.isGenerating) {
             item(key = "streaming_turn") {
-                if (composerState.streamingText.isBlank()) {
-                    ThinkingIndicatorCard()
+                if (composerState.isGeneratingImage) {
+                    ThinkingIndicatorCard(
+                        label = "Creating picture with Nano Banana 2.1 (may take 30–60s)…"
+                    )
+                } else if (composerState.streamingText.isBlank()) {
+                    ThinkingIndicatorCard(label = "Mini Gemini is thinking…")
                 } else {
                     ModelMessageCard(
                         text = composerState.streamingText,
                         modelLabel = composerState.streamingModel ?: "gemini-4-hydrogen",
+                        generatedBitmap = null,
                         isStreaming = true,
                         isSpeaking = false,
                         showRegenerate = false,
                         onCopy = {},
                         onSpeak = {},
                         onShare = {},
+                        onSaveImage = {},
+                        onShareImage = {},
                         onCopyCode = {},
                         onRegenerate = {}
                     )
@@ -1053,12 +1178,15 @@ private fun UserMessageBubble(
 private fun ModelMessageCard(
     text: String,
     modelLabel: String,
+    generatedBitmap: Bitmap?,
     isStreaming: Boolean,
     isSpeaking: Boolean,
     showRegenerate: Boolean,
     onCopy: () -> Unit,
     onSpeak: () -> Unit,
     onShare: () -> Unit,
+    onSaveImage: () -> Unit,
+    onShareImage: () -> Unit,
     onCopyCode: (String) -> Unit,
     onRegenerate: () -> Unit
 ) {
@@ -1161,6 +1289,41 @@ private fun ModelMessageCard(
                 }
             }
 
+            if (generatedBitmap != null) {
+                Image(
+                    bitmap = generatedBitmap.asImageBitmap(),
+                    contentDescription = "Generated picture",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 180.dp, max = 360.dp)
+                        .clip(RoundedCornerShape(16.dp)),
+                    contentScale = ContentScale.Fit
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(onClick = onSaveImage) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.save_image))
+                    }
+                    OutlinedButton(onClick = onShareImage) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.share_image))
+                    }
+                }
+            }
+
             RichMessageText(
                 markdown = if (isStreaming) "$text ▍" else text,
                 textColor = MaterialTheme.colorScheme.onSurface,
@@ -1171,7 +1334,7 @@ private fun ModelMessageCard(
 }
 
 @Composable
-private fun ThinkingIndicatorCard() {
+private fun ThinkingIndicatorCard(label: String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -1189,241 +1352,10 @@ private fun ThinkingIndicatorCard() {
                 color = MaterialTheme.colorScheme.secondary
             )
             Text(
-                text = "Mini Gemini is thinking…",
+                text = label,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
-    }
-}
-
-@Composable
-private fun ChatComposerDock(
-    promptDraft: String,
-    composerState: ChatComposerState,
-    onPromptChange: (String) -> Unit,
-    onSelectMode: (AiMode) -> Unit,
-    onPickImage: () -> Unit,
-    onVoiceInput: () -> Unit,
-    onClearImage: () -> Unit,
-    onSend: () -> Unit,
-    onStop: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = 3.dp
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 780.dp)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                AiMode.entries.forEach { mode ->
-                    val selected = mode == composerState.selectedMode
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onSelectMode(mode) },
-                        label = {
-                            Text(
-                                text = mode.shortLabel,
-                                style = MaterialTheme.typography.labelMedium
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = iconForMode(mode),
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    )
-                }
-
-                if (promptDraft.isNotBlank() && !composerState.isGenerating) {
-                    val quickTransforms = listOf(
-                        "Summarize" to "Summarize this clearly with key takeaways:\n\n",
-                        "Explain Simply" to "Explain this in simple terms with an everyday analogy:\n\n",
-                        "Fix & Improve" to "Review, improve, and fix any issues in this:\n\n"
-                    )
-                    quickTransforms.forEach { (label, prefix) ->
-                        AssistChip(
-                            onClick = {
-                                if (!promptDraft.startsWith(prefix)) {
-                                    onPromptChange("$prefix$promptDraft")
-                                }
-                            },
-                            label = { Text(label, style = MaterialTheme.typography.labelMedium) }
-                        )
-                    }
-                }
-            }
-
-            AnimatedVisibility(visible = composerState.attachedImage != null) {
-                composerState.attachedImage?.let { bitmap ->
-                    Box(modifier = Modifier.padding(top = 2.dp)) {
-                        Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = "Selected image preview",
-                            modifier = Modifier
-                                .size(76.dp)
-                                .clip(RoundedCornerShape(14.dp)),
-                            contentScale = ContentScale.Crop
-                        )
-                        Surface(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(3.dp)
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .clickable(onClick = onClearImage),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                            shape = CircleShape
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.remove_image),
-                                    modifier = Modifier.size(14.dp),
-                                    tint = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    IconButton(
-                        onClick = onPickImage,
-                        enabled = !composerState.isGenerating,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("attach_image_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AddPhotoAlternate,
-                            contentDescription = stringResource(R.string.attach_image),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-
-                    TextField(
-                        value = promptDraft,
-                        onValueChange = onPromptChange,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("prompt_input"),
-                        placeholder = {
-                            Text(
-                                text = stringResource(R.string.ask_gemini_hint),
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                        },
-                        maxLines = 5,
-                        textStyle = MaterialTheme.typography.bodyLarge,
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent
-                        )
-                    )
-
-                    if (!composerState.isGenerating && promptDraft.isBlank()) {
-                        IconButton(
-                            onClick = onVoiceInput,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("voice_input_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Mic,
-                                contentDescription = stringResource(R.string.voice_input),
-                                tint = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                    }
-
-                    val canSend = promptDraft.isNotBlank() || composerState.attachedImage != null
-                    if (composerState.isGenerating) {
-                        IconButton(
-                            onClick = onStop,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("stop_button")
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Stop,
-                                        contentDescription = "Stop generating",
-                                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        IconButton(
-                            onClick = onSend,
-                            enabled = canSend,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("send_button")
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = if (canSend) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.Send,
-                                        contentDescription = stringResource(R.string.send_prompt),
-                                        tint = if (canSend) {
-                                            MaterialTheme.colorScheme.onPrimary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                        },
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -1501,10 +1433,3 @@ private data class StarterPrompt(
     val title: String,
     val prompt: String
 )
-
-private fun iconForMode(mode: AiMode): ImageVector = when (mode) {
-    AiMode.CHAT -> Icons.Rounded.AutoAwesome
-    AiMode.REASON -> Icons.Rounded.Psychology
-    AiMode.FAST -> Icons.Rounded.Bolt
-    AiMode.CREATIVE -> Icons.Rounded.Brush
-}
