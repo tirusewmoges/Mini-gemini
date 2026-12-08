@@ -43,6 +43,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
@@ -80,6 +82,7 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -143,6 +146,9 @@ fun ChatScreen(
     var promptDraft by remember { mutableStateOf("") }
     var showAccountDialog by remember { mutableStateOf(false) }
     var showPromptToolkit by remember { mutableStateOf(false) }
+    var showAiOptionsSheet by remember { mutableStateOf(false) }
+    var showAppCheckSheet by remember { mutableStateOf(false) }
+    var showAppUpdateSheet by remember { mutableStateOf(false) }
     var speakingMessageKey by remember { mutableStateOf<String?>(null) }
     var isTtsReady by remember { mutableStateOf(false) }
 
@@ -171,8 +177,10 @@ fun ChatScreen(
             speakingMessageKey = null
         } else {
             val existing = tts
+            val rate = settings.speechSpeed.rate
             if (existing != null && isTtsReady) {
                 speakingMessageKey = key
+                existing.setSpeechRate(rate)
                 existing.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, key)
             } else if (existing == null) {
                 speakingMessageKey = key
@@ -181,6 +189,7 @@ fun ChatScreen(
                     if (status == TextToSpeech.SUCCESS) {
                         val engine = createdEngine ?: return@TextToSpeech
                         engine.language = Locale.getDefault()
+                        engine.setSpeechRate(rate)
                         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                             override fun onStart(utteranceId: String?) {}
                             override fun onDone(utteranceId: String?) {
@@ -221,6 +230,12 @@ fun ChatScreen(
     LaunchedEffect(viewModel) {
         viewModel.transcribedVoiceEvents.collect { spoken ->
             promptDraft = if (promptDraft.isBlank()) spoken else "$promptDraft $spoken"
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.enhancedPromptEvents.collect { upgraded ->
+            promptDraft = upgraded
         }
     }
 
@@ -369,13 +384,18 @@ fun ChatScreen(
                     showMenuButton = false,
                     onOpenMenu = {},
                     onOpenSettings = onOpenSettings,
+                    onOpenAppCheckSetup = { showAppCheckSheet = true },
+                    onOpenAppUpdater = { showAppUpdateSheet = true },
                     currentUser = currentUser,
                     currentTheme = settings.theme,
                     currentUiScale = settings.uiScale,
                     currentAccentStyle = settings.accentStyle,
+                    activePersonaLabel = settings.persona.label,
+                    showMessageStats = settings.showMessageStats,
                     onSelectUiScale = viewModel::setUiScale,
                     onSelectAccentStyle = viewModel::setAccentStyle,
                     onOpenPromptToolkit = { showPromptToolkit = true },
+                    onOpenAiOptions = { showAiOptionsSheet = true },
                     canExportChat = currentMessages.isNotEmpty(),
                     onExportChat = exportActiveChat,
                     messagesState = messagesState,
@@ -387,6 +407,7 @@ fun ChatScreen(
                         viewModel.sendMessage(text)
                         promptDraft = ""
                     },
+                    onEnhancePrompt = { viewModel.enhanceDraftPrompt(promptDraft) },
                     onStopGenerating = viewModel::stopGenerating,
                     onPickImage = {
                         photoPickerLauncher.launch(
@@ -417,6 +438,8 @@ fun ChatScreen(
                     onSelectMode = viewModel::setMode,
                     onNewChat = viewModel::startNewChat,
                     onRegenerate = viewModel::regenerateLastResponse,
+                    onTransformReply = viewModel::transformReply,
+                    onReusePrompt = { text -> promptDraft = text },
                     onSpeakMessage = speakText,
                     onShareMessage = shareText,
                     onSaveImage = saveImage,
@@ -472,13 +495,18 @@ fun ChatScreen(
                     showMenuButton = true,
                     onOpenMenu = { scope.launch { drawerState.open() } },
                     onOpenSettings = onOpenSettings,
+                    onOpenAppCheckSetup = { showAppCheckSheet = true },
+                    onOpenAppUpdater = { showAppUpdateSheet = true },
                     currentUser = currentUser,
                     currentTheme = settings.theme,
                     currentUiScale = settings.uiScale,
                     currentAccentStyle = settings.accentStyle,
+                    activePersonaLabel = settings.persona.label,
+                    showMessageStats = settings.showMessageStats,
                     onSelectUiScale = viewModel::setUiScale,
                     onSelectAccentStyle = viewModel::setAccentStyle,
                     onOpenPromptToolkit = { showPromptToolkit = true },
+                    onOpenAiOptions = { showAiOptionsSheet = true },
                     canExportChat = currentMessages.isNotEmpty(),
                     onExportChat = exportActiveChat,
                     messagesState = messagesState,
@@ -490,6 +518,7 @@ fun ChatScreen(
                         viewModel.sendMessage(text)
                         promptDraft = ""
                     },
+                    onEnhancePrompt = { viewModel.enhanceDraftPrompt(promptDraft) },
                     onStopGenerating = viewModel::stopGenerating,
                     onPickImage = {
                         photoPickerLauncher.launch(
@@ -520,6 +549,8 @@ fun ChatScreen(
                     onSelectMode = viewModel::setMode,
                     onNewChat = viewModel::startNewChat,
                     onRegenerate = viewModel::regenerateLastResponse,
+                    onTransformReply = viewModel::transformReply,
+                    onReusePrompt = { text -> promptDraft = text },
                     onSpeakMessage = speakText,
                     onShareMessage = shareText,
                     onSaveImage = saveImage,
@@ -545,6 +576,46 @@ fun ChatScreen(
         )
     }
 
+    if (showAiOptionsSheet) {
+        AiOptionsSheet(
+            settings = settings,
+            onDismiss = { showAiOptionsSheet = false },
+            onSelectPersona = viewModel::setPersona,
+            onSelectCreativity = viewModel::setCreativity,
+            onSelectResponseLength = viewModel::setResponseLength,
+            onSelectMemoryDepth = viewModel::setMemoryDepth,
+            onSelectImageStyle = viewModel::setImageStyle,
+            onSelectOutputLanguage = viewModel::setOutputLanguage,
+            onSelectSpeechSpeed = viewModel::setSpeechSpeed,
+            onSelectUiScale = viewModel::setUiScale,
+            onSelectAccentStyle = viewModel::setAccentStyle,
+            onToggleShowMessageStats = viewModel::setShowMessageStats,
+            onToggleAutoFollowUps = viewModel::setAutoFollowUps,
+            onToggleAutoSpeakReplies = viewModel::setAutoSpeakReplies,
+            onOpenAppCheckSetup = { showAppCheckSheet = true },
+            onOpenAppUpdater = { showAppUpdateSheet = true }
+        )
+    }
+
+    if (showAppCheckSheet) {
+        AppCheckControlSheet(
+            onDismiss = { showAppCheckSheet = false },
+            onRetryReady = {
+                viewModel.dismissAiError()
+                showAppCheckSheet = false
+                scope.launch {
+                    snackbarHostState.showSnackbar("App Check verified — you can send messages now.")
+                }
+            }
+        )
+    }
+
+    if (showAppUpdateSheet) {
+        AppUpdateSheet(
+            onDismiss = { showAppUpdateSheet = false }
+        )
+    }
+
     if (showAccountDialog) {
         AccountDialog(
             user = currentUser,
@@ -566,13 +637,18 @@ private fun ChatMainPane(
     showMenuButton: Boolean,
     onOpenMenu: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenAppCheckSetup: () -> Unit,
+    onOpenAppUpdater: () -> Unit,
     currentUser: FirebaseUser?,
     currentTheme: ThemePreference,
     currentUiScale: UiScale,
     currentAccentStyle: AccentStyle,
+    activePersonaLabel: String,
+    showMessageStats: Boolean,
     onSelectUiScale: (UiScale) -> Unit,
     onSelectAccentStyle: (AccentStyle) -> Unit,
     onOpenPromptToolkit: () -> Unit,
+    onOpenAiOptions: () -> Unit,
     canExportChat: Boolean,
     onExportChat: () -> Unit,
     messagesState: UiState<List<ChatMessage>>,
@@ -581,6 +657,7 @@ private fun ChatMainPane(
     promptDraft: String,
     onPromptChange: (String) -> Unit,
     onSendPrompt: (String) -> Unit,
+    onEnhancePrompt: () -> Unit,
     onStopGenerating: () -> Unit,
     onPickImage: () -> Unit,
     onPickFile: () -> Unit,
@@ -593,6 +670,8 @@ private fun ChatMainPane(
     onSelectMode: (AiMode) -> Unit,
     onNewChat: () -> Unit,
     onRegenerate: () -> Unit,
+    onTransformReply: (String, String) -> Unit,
+    onReusePrompt: (String) -> Unit,
     onSpeakMessage: (String, String) -> Unit,
     onShareMessage: (String) -> Unit,
     onSaveImage: (Bitmap) -> Unit,
@@ -617,6 +696,7 @@ private fun ChatMainPane(
             ChatTopBar(
                 showMenuButton = showMenuButton,
                 selectedMode = composerState.selectedMode,
+                activePersonaLabel = activePersonaLabel,
                 currentUser = currentUser,
                 currentTheme = currentTheme,
                 currentUiScale = currentUiScale,
@@ -626,6 +706,9 @@ private fun ChatMainPane(
                 onNewChat = onNewChat,
                 onSelectUiScale = onSelectUiScale,
                 onSelectAccentStyle = onSelectAccentStyle,
+                onOpenAiOptions = onOpenAiOptions,
+                onOpenAppCheckSetup = onOpenAppCheckSetup,
+                onOpenAppUpdater = onOpenAppUpdater,
                 onExportChat = onExportChat,
                 onOpenSettings = onOpenSettings,
                 onAccountClick = onAccountClick
@@ -638,6 +721,8 @@ private fun ChatMainPane(
                 onPromptChange = onPromptChange,
                 onSelectMode = onSelectMode,
                 onOpenPromptToolkit = onOpenPromptToolkit,
+                onOpenAiOptions = onOpenAiOptions,
+                onEnhancePrompt = onEnhancePrompt,
                 onPickImage = onPickImage,
                 onPickFile = onPickFile,
                 onStartVoiceRecording = onStartVoiceRecording,
@@ -706,11 +791,15 @@ private fun ChatMainPane(
                                 modifier = Modifier.weight(1f)
                             )
                             if (errorMsg.contains("app check", ignoreCase = true) ||
-                                errorMsg.contains("recaptcha", ignoreCase = true)
+                                errorMsg.contains("recaptcha", ignoreCase = true) ||
+                                errorMsg.contains("too many", ignoreCase = true)
                             ) {
-                                TextButton(onClick = onOpenSettings) {
+                                TextButton(
+                                    onClick = onOpenAppCheckSetup,
+                                    modifier = Modifier.testTag("error_appcheck_setup_button")
+                                ) {
                                     Text(
-                                        text = "Fix",
+                                        text = "Fix UUID",
                                         color = MaterialTheme.colorScheme.onErrorContainer,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -764,6 +853,7 @@ private fun ChatMainPane(
                                 selectedMode = composerState.selectedMode,
                                 onSelectMode = onSelectMode,
                                 onOpenPromptToolkit = onOpenPromptToolkit,
+                                onOpenAiOptions = onOpenAiOptions,
                                 onStarterPromptClick = { starter ->
                                     onSendPrompt(starter)
                                 },
@@ -774,7 +864,10 @@ private fun ChatMainPane(
                                 messages = messages,
                                 composerState = composerState,
                                 speakingMessageKey = speakingMessageKey,
+                                showMessageStats = showMessageStats,
                                 onRegenerate = onRegenerate,
+                                onTransformReply = onTransformReply,
+                                onReusePrompt = onReusePrompt,
                                 onExportChat = onExportChat,
                                 onSpeakMessage = onSpeakMessage,
                                 onShareMessage = onShareMessage,
@@ -798,6 +891,7 @@ private fun ChatMainPane(
 private fun ChatTopBar(
     showMenuButton: Boolean,
     selectedMode: AiMode,
+    activePersonaLabel: String,
     currentUser: FirebaseUser?,
     currentTheme: ThemePreference,
     currentUiScale: UiScale,
@@ -807,6 +901,9 @@ private fun ChatTopBar(
     onNewChat: () -> Unit,
     onSelectUiScale: (UiScale) -> Unit,
     onSelectAccentStyle: (AccentStyle) -> Unit,
+    onOpenAiOptions: () -> Unit,
+    onOpenAppCheckSetup: () -> Unit,
+    onOpenAppUpdater: () -> Unit,
     onExportChat: () -> Unit,
     onOpenSettings: () -> Unit,
     onAccountClick: () -> Unit
@@ -856,11 +953,13 @@ private fun ChatTopBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = AppIcons.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                        Image(
+                            painter = painterResource(id = R.drawable.creative_mini_gemini_logo_1796758608451),
+                            contentDescription = "Mini Gemini logo",
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(RoundedCornerShape(6.dp)),
+                            contentScale = ContentScale.Crop
                         )
                         Text(
                             text = "Mini Gemini",
@@ -871,7 +970,7 @@ private fun ChatTopBar(
                         )
                     }
                     Text(
-                        text = "${selectedMode.badgeModelName} • ${currentUiScale.label}",
+                        text = "${selectedMode.badgeModelName} • $activePersonaLabel",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary,
                         maxLines = 1,
@@ -965,8 +1064,38 @@ private fun ChatTopBar(
                                 }
                             )
                         }
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        DropdownMenuItem(
+                            text = { Text("AI & Model Options") },
+                            leadingIcon = {
+                                Icon(AppIcons.Tune, contentDescription = null)
+                            },
+                            onClick = {
+                                displayMenuExpanded = false
+                                onOpenAiOptions()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("App Check & Debug UUID") },
+                            leadingIcon = {
+                                Icon(AppIcons.VerifiedUser, contentDescription = null)
+                            },
+                            onClick = {
+                                displayMenuExpanded = false
+                                onOpenAppCheckSetup()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Check for Updates (APK)") },
+                            leadingIcon = {
+                                Icon(AppIcons.SystemUpdate, contentDescription = null)
+                            },
+                            onClick = {
+                                displayMenuExpanded = false
+                                onOpenAppUpdater()
+                            }
+                        )
                         if (canExportChat) {
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.export_chat)) },
                                 leadingIcon = {
@@ -1027,6 +1156,7 @@ private fun WelcomeEmptyState(
     selectedMode: AiMode,
     onSelectMode: (AiMode) -> Unit,
     onOpenPromptToolkit: () -> Unit,
+    onOpenAiOptions: () -> Unit,
     onStarterPromptClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1078,7 +1208,7 @@ private fun WelcomeEmptyState(
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             Image(
-                painter = painterResource(id = R.drawable.img_gemini_welcome_1796413860586),
+                painter = painterResource(id = R.drawable.creative_mini_gemini_logo_1796758608451),
                 contentDescription = "Mini Gemini welcome illustration",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
@@ -1185,20 +1315,41 @@ private fun WelcomeEmptyState(
                 }
             }
 
-            OutlinedButton(
-                onClick = onOpenPromptToolkit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("welcome_prompt_toolkit_button"),
-                shape = MaterialTheme.shapes.medium
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = AppIcons.Widgets,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Browse Prompt Toolkit")
+                OutlinedButton(
+                    onClick = onOpenPromptToolkit,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("welcome_prompt_toolkit_button"),
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Widgets,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Prompts", maxLines = 1)
+                }
+
+                OutlinedButton(
+                    onClick = onOpenAiOptions,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("welcome_ai_options_button"),
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Icon(
+                        imageVector = AppIcons.Tune,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("AI Options", maxLines = 1)
+                }
             }
         }
     }
@@ -1209,7 +1360,10 @@ private fun MessageFeed(
     messages: List<ChatMessage>,
     composerState: ChatComposerState,
     speakingMessageKey: String?,
+    showMessageStats: Boolean,
     onRegenerate: () -> Unit,
+    onTransformReply: (String, String) -> Unit,
+    onReusePrompt: (String) -> Unit,
     onExportChat: () -> Unit,
     onSpeakMessage: (String, String) -> Unit,
     onShareMessage: (String) -> Unit,
@@ -1220,6 +1374,8 @@ private fun MessageFeed(
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val canScrollForward by remember { derivedStateOf { listState.canScrollForward } }
     val clipboard = LocalClipboardManager.current
     val copiedLabel = stringResource(R.string.copied_to_clipboard)
     val uiScale = LocalUiScale.current
@@ -1237,74 +1393,76 @@ private fun MessageFeed(
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            horizontal = (14f * spacingFactor).dp,
-            vertical = (12f * spacingFactor).dp
-        ),
-        verticalArrangement = Arrangement.spacedBy((14f * spacingFactor).dp)
-    ) {
-        if (messages.isNotEmpty()) {
-            item(key = "thread_stats_header") {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                horizontal = (14f * spacingFactor).dp,
-                                vertical = (6f * spacingFactor.coerceIn(0.85f, 1.15f)).dp
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                horizontal = (14f * spacingFactor).dp,
+                vertical = (12f * spacingFactor).dp
+            ),
+            verticalArrangement = Arrangement.spacedBy((14f * spacingFactor).dp)
+        ) {
+            if (showMessageStats && messages.isNotEmpty()) {
+                item(key = "thread_stats_header") {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "${messages.size} messages • ~$wordCount words",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .clickable(onClick = onExportChat)
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                .testTag("export_chat_pill_button")
+                                .fillMaxWidth()
+                                .padding(
+                                    horizontal = (14f * spacingFactor).dp,
+                                    vertical = (6f * spacingFactor.coerceIn(0.85f, 1.15f)).dp
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Share,
-                                contentDescription = stringResource(R.string.export_chat),
-                                modifier = Modifier.size(14.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
                             Text(
-                                text = "Export",
+                                text = "${messages.size} messages • ~$wordCount words",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable(onClick = onExportChat)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .testTag("export_chat_pill_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = stringResource(R.string.export_chat),
+                                    modifier = Modifier.size(14.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "Export",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
 
-        itemsIndexed(
-            items = messages,
-            key = { index, item -> item.id.ifBlank { "msg_$index" } }
-        ) { index, message ->
-            if (message.role == "user") {
-                UserMessageBubble(
-                    message = message,
-                    sessionBitmap = composerState.sessionImagesByMessageId[message.id]
-                )
-            } else {
+            itemsIndexed(
+                items = messages,
+                key = { index, item -> item.id.ifBlank { "msg_$index" } }
+            ) { index, message ->
+                if (message.role == "user") {
+                    UserMessageBubble(
+                        message = message,
+                        sessionBitmap = composerState.sessionImagesByMessageId[message.id],
+                        onReuse = { onReusePrompt(message.text) }
+                    )
+                } else {
                 val isLastModelMessage = index == messages.lastIndex && !composerState.isGenerating
                 val msgKey = message.id.ifBlank { "msg_$index" }
                 val generatedBitmap = composerState.sessionImagesByMessageId[message.id]
@@ -1324,7 +1482,10 @@ private fun MessageFeed(
                     onSaveImage = { generatedBitmap?.let(onSaveImage) },
                     onShareImage = { generatedBitmap?.let(onShareImage) },
                     onCopyCode = { onShowMessage(copiedLabel) },
-                    onRegenerate = onRegenerate
+                    onRegenerate = onRegenerate,
+                    onTransformReply = { instruction ->
+                        onTransformReply(message.text, instruction)
+                    }
                 )
             }
         }
@@ -1381,19 +1542,75 @@ private fun MessageFeed(
                 }
             }
         }
+        }
+
+        AnimatedVisibility(
+            visible = canScrollForward,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 8.dp)
+        ) {
+            Surface(
+                onClick = {
+                    val lastIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                    scope.launch { listState.animateScrollToItem(lastIdx) }
+                },
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                tonalElevation = 4.dp,
+                shadowElevation = 4.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+                modifier = Modifier.testTag("jump_to_latest_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Text(
+                        text = "Jump to latest",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
     }
 }
 
 @Composable
 private fun UserMessageBubble(
     message: ChatMessage,
-    sessionBitmap: Bitmap?
+    sessionBitmap: Bitmap?,
+    onReuse: () -> Unit
 ) {
     val spacingFactor = LocalUiScale.current.spacingFactor
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.Bottom
     ) {
+        IconButton(
+            onClick = onReuse,
+            modifier = Modifier
+                .size(32.dp)
+                .padding(end = 4.dp)
+                .testTag("reuse_prompt_button")
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = "Edit and reuse prompt",
+                modifier = Modifier.size(15.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+            )
+        }
         Surface(
             modifier = Modifier.widthIn(max = 540.dp),
             shape = RoundedCornerShape(
@@ -1464,7 +1681,8 @@ private fun ModelMessageCard(
     onSaveImage: () -> Unit,
     onShareImage: () -> Unit,
     onCopyCode: (String) -> Unit,
-    onRegenerate: () -> Unit
+    onRegenerate: () -> Unit,
+    onTransformReply: ((String) -> Unit)? = null
 ) {
     val spacingFactor = LocalUiScale.current.spacingFactor
     Surface(
@@ -1606,6 +1824,31 @@ private fun ModelMessageCard(
                 textColor = MaterialTheme.colorScheme.onSurface,
                 onCopyCode = onCopyCode
             )
+
+            if (!isStreaming && showRegenerate && generatedBitmap == null && onTransformReply != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val quickActions = listOf(
+                        "Shorter" to "Rewrite your previous answer in half the length, keeping the core facts crisp.",
+                        "Deeper" to "Expand on your previous answer with deeper technical detail and concrete examples.",
+                        "Bullets" to "Reformat your previous answer as clean, scannable bullet points with bold key terms.",
+                        "ELI12" to "Explain your previous answer simply for a 12-year-old using everyday analogies.",
+                        "Action Steps" to "Turn your previous answer into a numbered step-by-step action checklist.",
+                        "Amharic" to "Translate and summarize your previous answer naturally in Amharic (አማርኛ)."
+                    )
+                    quickActions.forEach { (label, instruction) ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onTransformReply(instruction) },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+            }
         }
     }
 }

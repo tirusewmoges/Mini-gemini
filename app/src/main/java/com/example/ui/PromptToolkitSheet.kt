@@ -150,6 +150,60 @@ private val PROMPT_TEMPLATES = listOf(
         prompt = "Compare these options in a crisp pros/cons breakdown and give a clear recommendation based on risk and effort:\n\n",
         recommendedMode = AiMode.REASON,
         icon = AppIcons.Bolt
+    ),
+    PromptTemplateItem(
+        id = "code_debug_stacktrace",
+        category = PromptCategory.CODING,
+        title = "Debug error & stacktrace",
+        subtitle = "Pinpoint root cause and show the exact patched code",
+        prompt = "Diagnose the root cause of this error/stacktrace and give me the exact fixed code:\n\n",
+        recommendedMode = AiMode.REASON,
+        icon = AppIcons.ErrorOutline
+    ),
+    PromptTemplateItem(
+        id = "code_api_json",
+        category = PromptCategory.CODING,
+        title = "API & JSON schema design",
+        subtitle = "Clean REST/GraphQL endpoints and typed data models",
+        prompt = "Design a clean REST API schema with sample JSON payloads and Kotlin data classes for: ",
+        recommendedMode = AiMode.REASON,
+        icon = AppIcons.Code
+    ),
+    PromptTemplateItem(
+        id = "write_email_draft",
+        category = PromptCategory.WRITING,
+        title = "Professional email draft",
+        subtitle = "Clear subject line, warm opening, and crisp call to action",
+        prompt = "Write a polite, clear, and persuasive email for the following situation:\n\n",
+        recommendedMode = AiMode.CREATIVE,
+        icon = AppIcons.EditNote
+    ),
+    PromptTemplateItem(
+        id = "study_flashcards",
+        category = PromptCategory.STUDY,
+        title = "Memory flashcards",
+        subtitle = "Front/back Q&A cards with quick memory hooks",
+        prompt = "Create 8 concise front-and-back study flashcards with quick memory hooks about: ",
+        recommendedMode = AiMode.CHAT,
+        icon = AppIcons.School
+    ),
+    PromptTemplateItem(
+        id = "creative_ideas",
+        category = PromptCategory.PRODUCTIVITY,
+        title = "Brainstorm 10 creative ideas",
+        subtitle = "Distinct concepts ranked by impact and ease",
+        prompt = "Brainstorm 10 original, practical ideas for this goal and rank your top 3:\n\n",
+        recommendedMode = AiMode.CREATIVE,
+        icon = AppIcons.AutoAwesome
+    ),
+    PromptTemplateItem(
+        id = "image_3d_scene",
+        category = PromptCategory.IMAGE,
+        title = "Isometric 3D showcase",
+        subtitle = "Floating miniature diorama with studio lighting",
+        prompt = "Generate a crisp isometric 3D diorama render with soft studio lighting showcasing: ",
+        recommendedMode = AiMode.IMAGE,
+        icon = AppIcons.ImageSearch
     )
 )
 

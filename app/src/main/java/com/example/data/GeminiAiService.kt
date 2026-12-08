@@ -62,16 +62,18 @@ class GeminiAiService {
 
     private fun systemInstructionFor(
         mode: AiMode,
+        persona: AiPersona,
         responseLength: ResponseLength,
+        outputLanguage: OutputLanguage,
         customInstructions: String
     ): Content {
         val base = when (mode) {
             AiMode.CHAT ->
-                "You are Mini Gemini, a sharp, capable multimodal AI assistant. Mini Gemini supports image generation (via Imagine mode / Nano Banana 2.1), file & PDF analysis, and in-app voice input. Use clear formatting, code blocks when helpful, and accurate answers."
+                "You are Mini Gemini, a sharp, highly capable multimodal AI assistant supporting picture creation (Nano Banana 2.1), file & PDF analysis, and voice understanding. Be accurate, clear, and practical."
             AiMode.REASON ->
-                "You are Mini Gemini in Deep Think mode. Reason carefully step by step, verify logic and edge cases, and present structured, well-reasoned answers."
+                "You are Mini Gemini in Deep Think mode. Analyze problems rigorously step by step, verify edge cases, math, and logic before answering, and present clean, high-signal solutions."
             AiMode.FAST ->
-                "You are Mini Gemini in Quick mode. Deliver crisp, direct, high-signal answers with minimal filler."
+                "You are Mini Gemini in Quick mode. Deliver crisp, direct, accurate answers with zero unnecessary filler."
             AiMode.CREATIVE ->
                 "You are Mini Gemini in Creative mode. Bring fresh angles, vivid storytelling, structured brainstorming, and original ideas."
             AiMode.IMAGE ->
@@ -80,7 +82,11 @@ class GeminiAiService {
         val combined = buildString {
             append(base)
             append(" ")
+            append(persona.systemPrompt)
+            append(" ")
             append(responseLength.instructionHint)
+            append(" ")
+            append(outputLanguage.instructionHint)
             if (customInstructions.isNotBlank()) {
                 append("\n\nUser preferences & instructions: ")
                 append(customInstructions.trim())
@@ -93,23 +99,51 @@ class GeminiAiService {
         modelName: String,
         level: ThinkingLevel,
         mode: AiMode,
+        persona: AiPersona,
+        creativity: CreativityLevel,
         responseLength: ResponseLength,
+        outputLanguage: OutputLanguage,
         customInstructions: String
     ): GenerativeModel = Firebase.ai.generativeModel(
         modelName = modelName,
         generationConfig = generationConfig {
+            temperature = creativity.temperature
             thinkingConfig = thinkingConfig {
                 thinkingLevel = level
             }
         },
-        systemInstruction = systemInstructionFor(mode, responseLength, customInstructions)
+        systemInstruction = systemInstructionFor(
+            mode,
+            persona,
+            responseLength,
+            outputLanguage,
+            customInstructions
+        )
     )
 
     private val defaultChatPrimary by lazy {
-        buildModel(PRIMARY_MODEL, ThinkingLevel.LOW, AiMode.CHAT, ResponseLength.BALANCED, "")
+        buildModel(
+            PRIMARY_MODEL,
+            ThinkingLevel.LOW,
+            AiMode.CHAT,
+            AiPersona.GENERAL,
+            CreativityLevel.BALANCED,
+            ResponseLength.BALANCED,
+            OutputLanguage.AUTO,
+            ""
+        )
     }
     private val defaultChatFallback by lazy {
-        buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, AiMode.CHAT, ResponseLength.BALANCED, "")
+        buildModel(
+            FALLBACK_MODEL,
+            ThinkingLevel.MINIMAL,
+            AiMode.CHAT,
+            AiPersona.GENERAL,
+            CreativityLevel.BALANCED,
+            ResponseLength.BALANCED,
+            OutputLanguage.AUTO,
+            ""
+        )
     }
 
     private val imageGenModel by lazy {
@@ -160,24 +194,93 @@ class GeminiAiService {
 
     private fun modelsFor(
         mode: AiMode,
+        persona: AiPersona,
+        creativity: CreativityLevel,
         responseLength: ResponseLength,
+        outputLanguage: OutputLanguage,
         customInstructions: String
     ): Pair<GenerativeModel, GenerativeModel?> {
-        if (mode == AiMode.CHAT && responseLength == ResponseLength.BALANCED && customInstructions.isBlank()) {
+        if (mode == AiMode.CHAT &&
+            persona == AiPersona.GENERAL &&
+            creativity == CreativityLevel.BALANCED &&
+            responseLength == ResponseLength.BALANCED &&
+            outputLanguage == OutputLanguage.AUTO &&
+            customInstructions.isBlank()
+        ) {
             return defaultChatPrimary to defaultChatFallback
         }
         return when (mode) {
             AiMode.CHAT, AiMode.IMAGE ->
-                buildModel(PRIMARY_MODEL, ThinkingLevel.LOW, AiMode.CHAT, responseLength, customInstructions) to
-                    buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, AiMode.CHAT, responseLength, customInstructions)
+                buildModel(
+                    PRIMARY_MODEL,
+                    ThinkingLevel.LOW,
+                    AiMode.CHAT,
+                    persona,
+                    creativity,
+                    responseLength,
+                    outputLanguage,
+                    customInstructions
+                ) to buildModel(
+                    FALLBACK_MODEL,
+                    ThinkingLevel.MINIMAL,
+                    AiMode.CHAT,
+                    persona,
+                    creativity,
+                    responseLength,
+                    outputLanguage,
+                    customInstructions
+                )
             AiMode.REASON ->
-                buildModel(PRIMARY_MODEL, ThinkingLevel.MEDIUM, mode, responseLength, customInstructions) to
-                    buildModel(FALLBACK_MODEL, ThinkingLevel.LOW, mode, responseLength, customInstructions)
+                buildModel(
+                    PRIMARY_MODEL,
+                    ThinkingLevel.MEDIUM,
+                    mode,
+                    persona,
+                    creativity,
+                    responseLength,
+                    outputLanguage,
+                    customInstructions
+                ) to buildModel(
+                    FALLBACK_MODEL,
+                    ThinkingLevel.LOW,
+                    mode,
+                    persona,
+                    creativity,
+                    responseLength,
+                    outputLanguage,
+                    customInstructions
+                )
             AiMode.CREATIVE ->
-                buildModel(PRIMARY_MODEL, ThinkingLevel.LOW, mode, responseLength, customInstructions) to
-                    buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, mode, responseLength, customInstructions)
+                buildModel(
+                    PRIMARY_MODEL,
+                    ThinkingLevel.LOW,
+                    mode,
+                    persona,
+                    creativity,
+                    responseLength,
+                    outputLanguage,
+                    customInstructions
+                ) to buildModel(
+                    FALLBACK_MODEL,
+                    ThinkingLevel.MINIMAL,
+                    mode,
+                    persona,
+                    creativity,
+                    responseLength,
+                    outputLanguage,
+                    customInstructions
+                )
             AiMode.FAST ->
-                buildModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, mode, responseLength, customInstructions) to null
+                buildModel(
+                    FALLBACK_MODEL,
+                    ThinkingLevel.MINIMAL,
+                    mode,
+                    persona,
+                    creativity,
+                    responseLength,
+                    outputLanguage,
+                    customInstructions
+                ) to null
         }
     }
 
@@ -198,18 +301,24 @@ class GeminiAiService {
 
     suspend fun generateOrEditImage(
         prompt: String,
-        inputBitmap: Bitmap?
+        inputBitmap: Bitmap?,
+        imageStyle: ImageStyle = ImageStyle.AUTO
     ): GeneratedImageResult {
+        val styledPrompt = if (imageStyle.promptSuffix.isNotBlank()) {
+            "$prompt — style: ${imageStyle.promptSuffix}"
+        } else {
+            prompt
+        }
         val response = withTimeout(IMAGE_GEN_TIMEOUT_MS) {
             if (inputBitmap != null) {
                 imageGenModel.generateContent(
                     content("user") {
                         image(inputBitmap)
-                        text(prompt)
+                        text(styledPrompt)
                     }
                 )
             } else {
-                imageGenModel.generateContent(prompt)
+                imageGenModel.generateContent(styledPrompt)
             }
         }
         val parts = response.candidates.firstOrNull()?.content?.parts.orEmpty()
@@ -225,6 +334,22 @@ class GeminiAiService {
             caption = caption,
             modelUsed = IMAGE_GEN_MODEL
         )
+    }
+
+    suspend fun enhancePrompt(draft: String, mode: AiMode): String {
+        val taskHint = if (mode == AiMode.IMAGE) {
+            "Rewrite this short image prompt into a vivid, rich, concrete visual description (subject, lighting, style, composition) ready for an AI image generator. Return ONLY the enhanced prompt."
+        } else {
+            "Rewrite this short prompt so it is crystal clear, well-scoped, and gets the smartest answer from an AI assistant. Keep it concise and return ONLY the enhanced prompt."
+        }
+        return runWithFallback(
+            defaultChatFallback,
+            defaultChatPrimary,
+            FALLBACK_MODEL
+        ) { model, _ ->
+            val response = model.generateContent("$taskHint\n\nOriginal prompt:\n${draft.trim()}")
+            response.text.orEmpty().trim()
+        }
     }
 
     suspend fun transcribeVoiceAudio(audioBytes: ByteArray): String {
@@ -287,13 +412,24 @@ class GeminiAiService {
         attachedImage: Bitmap? = null,
         attachedFile: AttachedFileData? = null,
         recordedVoiceAudio: ByteArray? = null,
+        persona: AiPersona = AiPersona.GENERAL,
+        creativity: CreativityLevel = CreativityLevel.BALANCED,
+        memoryDepth: MemoryDepth = MemoryDepth.STANDARD,
         responseLength: ResponseLength = ResponseLength.BALANCED,
+        outputLanguage: OutputLanguage = OutputLanguage.AUTO,
         customInstructions: String = ""
     ): Flow<AiStreamChunk> = flow {
-        val (primary, fallback) = modelsFor(mode, responseLength, customInstructions)
+        val (primary, fallback) = modelsFor(
+            mode = mode,
+            persona = persona,
+            creativity = creativity,
+            responseLength = responseLength,
+            outputLanguage = outputLanguage,
+            customInstructions = customInstructions
+        )
         val primaryName = if (mode == AiMode.FAST) FALLBACK_MODEL else PRIMARY_MODEL
         val sdkHistory = history
-            .takeLast(16)
+            .takeLast(memoryDepth.messageCount)
             .filter { it.text.isNotBlank() }
             .map { msg ->
                 val role = if (msg.role == "model") "model" else "user"
@@ -308,7 +444,7 @@ class GeminiAiService {
             if (hasMultimodalPayload) {
                 val promptContent = content("user") {
                     val contextPrefix = if (sdkHistory.isNotEmpty()) {
-                        val recentSummary = sdkHistory.takeLast(4).joinToString("\n") { entry ->
+                        val recentSummary = sdkHistory.takeLast(6).joinToString("\n") { entry ->
                             val speaker = entry.role ?: "user"
                             val body = entry.parts.filterIsInstance<TextPart>()
                                 .joinToString(" ") { it.text }

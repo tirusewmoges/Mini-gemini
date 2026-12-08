@@ -66,6 +66,8 @@ fun ChatComposerDock(
     onPromptChange: (String) -> Unit,
     onSelectMode: (AiMode) -> Unit,
     onOpenPromptToolkit: () -> Unit,
+    onOpenAiOptions: () -> Unit,
+    onEnhancePrompt: () -> Unit,
     onPickImage: () -> Unit,
     onPickFile: () -> Unit,
     onStartVoiceRecording: () -> Unit,
@@ -144,6 +146,53 @@ fun ChatComposerDock(
                         )
                     }
                 )
+
+                AssistChip(
+                    onClick = onOpenAiOptions,
+                    enabled = !composerState.isGenerating,
+                    modifier = Modifier.testTag("ai_options_chip"),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = AppIcons.Tune,
+                            contentDescription = null,
+                            modifier = Modifier.size((15f * spacingFactor.coerceIn(0.88f, 1.2f)).dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = "Options",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                )
+
+                if (promptDraft.isNotBlank() && !composerState.isGenerating) {
+                    AssistChip(
+                        onClick = onEnhancePrompt,
+                        enabled = !composerState.isEnhancingPrompt,
+                        modifier = Modifier.testTag("enhance_prompt_chip"),
+                        leadingIcon = {
+                            if (composerState.isEnhancingPrompt) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(14.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = AppIcons.AutoFixHigh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size((15f * spacingFactor.coerceIn(0.88f, 1.2f)).dp)
+                                )
+                            }
+                        },
+                        label = {
+                            Text(
+                                text = if (composerState.isEnhancingPrompt) "Enhancing…" else "Enhance",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    )
+                }
 
                 if (promptDraft.isNotBlank() &&
                     !composerState.isGenerating &&

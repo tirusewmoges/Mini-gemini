@@ -35,6 +35,8 @@ import com.example.ui.theme.AppIcons
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalUiScale
 
+private val NUMBERED_LIST_REGEX = Regex("^(\\d+\\.)\\s+(.*)$")
+
 private sealed interface MarkdownBlock {
     data class Prose(val text: String) : MarkdownBlock
     data class Code(val language: String, val code: String) : MarkdownBlock
@@ -135,6 +137,59 @@ fun RichMessageText(
                                                 style = MaterialTheme.typography.bodyLarge,
                                                 color = textColor,
                                                 modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+
+                                    NUMBERED_LIST_REGEX.matches(trimmed) -> {
+                                        val match = NUMBERED_LIST_REGEX.find(trimmed)
+                                        val numberLabel = match?.groupValues?.getOrNull(1).orEmpty()
+                                        val itemBody = match?.groupValues?.getOrNull(2).orEmpty()
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy((8f * uiScale.spacingFactor).dp)
+                                        ) {
+                                            Text(
+                                                text = numberLabel,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = accentColor,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = parseInlineMarkdown(
+                                                    itemBody,
+                                                    inlineCodeBg,
+                                                    accentColor,
+                                                    inlineCodeSize
+                                                ),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                color = textColor,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+
+                                    trimmed.startsWith("> ") -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = inlineCodeBg.copy(alpha = 0.55f),
+                                            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = parseInlineMarkdown(
+                                                    trimmed.removePrefix("> "),
+                                                    inlineCodeBg,
+                                                    accentColor,
+                                                    inlineCodeSize
+                                                ),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontStyle = FontStyle.Italic,
+                                                color = textColor.copy(alpha = 0.92f),
+                                                modifier = Modifier.padding(
+                                                    horizontal = (12f * uiScale.spacingFactor).dp,
+                                                    vertical = (8f * uiScale.spacingFactor).dp
+                                                )
                                             )
                                         }
                                     }

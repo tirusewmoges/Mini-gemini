@@ -59,15 +59,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.auth.AppCheckDiagnostics
-import com.example.auth.hasCustomDebugToken
-import com.example.auth.saveCustomDebugToken
-import com.example.auth.verifyAppCheckTokenStatus
-import kotlinx.coroutines.launch
 import com.example.data.AccentStyle
 import com.example.data.AiMode
+import com.example.data.AiPersona
 import com.example.data.AppSettings
+import com.example.data.CreativityLevel
+import com.example.data.ImageStyle
+import com.example.data.MemoryDepth
+import com.example.data.OutputLanguage
 import com.example.data.ResponseLength
+import com.example.data.SpeechSpeed
 import com.example.data.ThemePreference
 import com.example.data.UiScale
 import com.example.ui.theme.AppIcons
@@ -84,8 +85,15 @@ fun SettingsScreen(
     onSelectUiScale: (UiScale) -> Unit,
     onSelectAccentStyle: (AccentStyle) -> Unit,
     onSelectDefaultMode: (AiMode) -> Unit,
+    onSelectPersona: (AiPersona) -> Unit,
+    onSelectCreativity: (CreativityLevel) -> Unit,
+    onSelectMemoryDepth: (MemoryDepth) -> Unit,
+    onSelectImageStyle: (ImageStyle) -> Unit,
+    onSelectOutputLanguage: (OutputLanguage) -> Unit,
+    onSelectSpeechSpeed: (SpeechSpeed) -> Unit,
     onSelectResponseLength: (ResponseLength) -> Unit,
     onSaveCustomInstructions: (String) -> Unit,
+    onToggleShowMessageStats: (Boolean) -> Unit,
     onToggleAutoFollowUps: (Boolean) -> Unit,
     onToggleAutoSpeakReplies: (Boolean) -> Unit,
     onClearAllChats: () -> Unit,
@@ -95,18 +103,10 @@ fun SettingsScreen(
     BackHandler(onBack = onBack)
     val uiScale = LocalUiScale.current
 
-    val context = LocalContext.current
     var instructionDraft by remember(settings.customInstructions) {
         mutableStateOf(settings.customInstructions)
     }
     var showClearAllDialog by remember { mutableStateOf(false) }
-    var appCheckStatusText by remember {
-        mutableStateOf("Provider: ${AppCheckDiagnostics.activeProvider}")
-    }
-    var isTestingAppCheck by remember { mutableStateOf(false) }
-    var showDebugTokenInput by remember { mutableStateOf(hasCustomDebugToken(context)) }
-    var customDebugTokenDraft by remember { mutableStateOf("") }
-    val coroutineScope = rememberCoroutineScope()
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -340,6 +340,121 @@ fun SettingsScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 
                 Text(
+                    text = "AI Persona",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AiPersona.entries.forEach { persona ->
+                        FilterChip(
+                            selected = settings.persona == persona,
+                            onClick = { onSelectPersona(persona) },
+                            label = { Text(persona.label) }
+                        )
+                    }
+                }
+                Text(
+                    text = settings.persona.shortDesc,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                Text(
+                    text = "Creativity & Temperature",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CreativityLevel.entries.forEach { level ->
+                        FilterChip(
+                            selected = settings.creativity == level,
+                            onClick = { onSelectCreativity(level) },
+                            label = { Text(level.label) }
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                Text(
+                    text = "Conversation memory window",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MemoryDepth.entries.forEach { depth ->
+                        FilterChip(
+                            selected = settings.memoryDepth == depth,
+                            onClick = { onSelectMemoryDepth(depth) },
+                            label = { Text(depth.label) }
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                Text(
+                    text = "Picture generation style",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ImageStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = settings.imageStyle == style,
+                            onClick = { onSelectImageStyle(style) },
+                            label = { Text(style.label) }
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                Text(
+                    text = "Reply language",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutputLanguage.entries.forEach { lang ->
+                        FilterChip(
+                            selected = settings.outputLanguage == lang,
+                            onClick = { onSelectOutputLanguage(lang) },
+                            label = { Text(lang.label) }
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                Text(
                     text = "Response depth",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface
@@ -439,18 +554,52 @@ fun SettingsScreen(
                     checked = settings.autoFollowUps,
                     onCheckedChange = onToggleAutoFollowUps
                 )
+
+                SettingsSwitchRow(
+                    title = "Thread stats & export bar",
+                    subtitle = "Show live message & word summary at the top of chats",
+                    checked = settings.showMessageStats,
+                    onCheckedChange = onToggleShowMessageStats
+                )
             }
 
             SettingsSectionCard(
                 icon = AppIcons.RecordVoiceOver,
                 title = "Voice & Playback"
             ) {
+                Text(
+                    text = "Voice read-aloud speed",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SpeechSpeed.entries.forEach { speed ->
+                        FilterChip(
+                            selected = settings.speechSpeed == speed,
+                            onClick = { onSelectSpeechSpeed(speed) },
+                            label = { Text(speed.label) }
+                        )
+                    }
+                }
+
                 SettingsSwitchRow(
                     title = "Auto-speak Gemini replies",
                     subtitle = "Read completed responses aloud using Android Text-to-Speech",
                     checked = settings.autoSpeakReplies,
                     onCheckedChange = onToggleAutoSpeakReplies
                 )
+            }
+
+            SettingsSectionCard(
+                icon = AppIcons.SystemUpdate,
+                title = "App Updates (GitHub APK)"
+            ) {
+                AppUpdaterPanel()
             }
 
             SettingsSectionCard(
@@ -476,91 +625,13 @@ fun SettingsScreen(
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "App Check: $appCheckStatusText",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                        Text(
-                            text = "Models: gemini-4-hydrogen, gemini-3.5-flash-lite, gemini-nano-banana-2.1",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    if (!isTestingAppCheck) {
-                                        isTestingAppCheck = true
-                                        appCheckStatusText = "Testing (${AppCheckDiagnostics.activeProvider})..."
-                                        coroutineScope.launch {
-                                            appCheckStatusText = verifyAppCheckTokenStatus(context)
-                                            isTestingAppCheck = false
-                                        }
-                                    }
-                                },
-                                enabled = !isTestingAppCheck,
-                                modifier = Modifier.testTag("test_app_check_button")
-                            ) {
-                                Text(if (isTestingAppCheck) "Testing…" else "Test App Check")
-                            }
-                            TextButton(
-                                onClick = { showDebugTokenInput = !showDebugTokenInput }
-                            ) {
-                                Text(if (showDebugTokenInput) "Hide debug token" else "Use debug token")
-                            }
-                        }
+                Text(
+                    text = "Models: gemini-4-hydrogen, gemini-3.5-flash-lite, gemini-nano-banana-2.1",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
-                        if (showDebugTokenInput) {
-                            OutlinedTextField(
-                                value = customDebugTokenDraft,
-                                onValueChange = { customDebugTokenDraft = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = { Text("Paste Firebase Console App Check debug UUID") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
-                            ) {
-                                if (hasCustomDebugToken(context)) {
-                                    TextButton(
-                                        onClick = {
-                                            customDebugTokenDraft = ""
-                                            saveCustomDebugToken(context, "")
-                                            appCheckStatusText = "Switched back to ${AppCheckDiagnostics.activeProvider}"
-                                        }
-                                    ) {
-                                        Text("Reset to reCAPTCHA")
-                                    }
-                                }
-                                Button(
-                                    onClick = {
-                                        saveCustomDebugToken(context, customDebugTokenDraft)
-                                        coroutineScope.launch {
-                                            appCheckStatusText = verifyAppCheckTokenStatus(context)
-                                        }
-                                    },
-                                    enabled = customDebugTokenDraft.isNotBlank()
-                                ) {
-                                    Text("Apply token")
-                                }
-                            }
-                        }
-                    }
-                }
+                AppCheckControlPanel()
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

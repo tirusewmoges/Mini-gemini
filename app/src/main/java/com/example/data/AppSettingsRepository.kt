@@ -71,6 +71,13 @@ data class AppSettings(
     val uiScale: UiScale = UiScale.NORMAL,
     val accentStyle: AccentStyle = AccentStyle.AURORA,
     val defaultMode: AiMode = AiMode.CHAT,
+    val persona: AiPersona = AiPersona.GENERAL,
+    val creativity: CreativityLevel = CreativityLevel.BALANCED,
+    val memoryDepth: MemoryDepth = MemoryDepth.STANDARD,
+    val imageStyle: ImageStyle = ImageStyle.AUTO,
+    val outputLanguage: OutputLanguage = OutputLanguage.AUTO,
+    val speechSpeed: SpeechSpeed = SpeechSpeed.NORMAL,
+    val showMessageStats: Boolean = true,
     val responseLength: ResponseLength = ResponseLength.BALANCED,
     val customInstructions: String = "",
     val autoFollowUps: Boolean = true,
@@ -85,6 +92,13 @@ class AppSettingsRepository(context: Context) {
         val UI_SCALE = stringPreferencesKey("ui_scale")
         val ACCENT_STYLE = stringPreferencesKey("accent_style")
         val DEFAULT_MODE = stringPreferencesKey("default_ai_mode")
+        val PERSONA = stringPreferencesKey("ai_persona")
+        val CREATIVITY = stringPreferencesKey("ai_creativity")
+        val MEMORY_DEPTH = stringPreferencesKey("ai_memory_depth")
+        val IMAGE_STYLE = stringPreferencesKey("ai_image_style")
+        val OUTPUT_LANGUAGE = stringPreferencesKey("ai_output_language")
+        val SPEECH_SPEED = stringPreferencesKey("speech_speed")
+        val SHOW_MESSAGE_STATS = booleanPreferencesKey("show_message_stats")
         val RESPONSE_LENGTH = stringPreferencesKey("response_length")
         val CUSTOM_INSTRUCTIONS = stringPreferencesKey("custom_instructions")
         val AUTO_FOLLOW_UPS = booleanPreferencesKey("auto_follow_ups")
@@ -105,6 +119,13 @@ class AppSettingsRepository(context: Context) {
                 uiScale = UiScale.fromRaw(prefs[Keys.UI_SCALE]),
                 accentStyle = AccentStyle.fromRaw(prefs[Keys.ACCENT_STYLE]),
                 defaultMode = AiMode.fromRaw(prefs[Keys.DEFAULT_MODE]),
+                persona = AiPersona.fromRaw(prefs[Keys.PERSONA]),
+                creativity = CreativityLevel.fromRaw(prefs[Keys.CREATIVITY]),
+                memoryDepth = MemoryDepth.fromRaw(prefs[Keys.MEMORY_DEPTH]),
+                imageStyle = ImageStyle.fromRaw(prefs[Keys.IMAGE_STYLE]),
+                outputLanguage = OutputLanguage.fromRaw(prefs[Keys.OUTPUT_LANGUAGE]),
+                speechSpeed = SpeechSpeed.fromRaw(prefs[Keys.SPEECH_SPEED]),
+                showMessageStats = prefs[Keys.SHOW_MESSAGE_STATS] ?: true,
                 responseLength = ResponseLength.fromRaw(prefs[Keys.RESPONSE_LENGTH]),
                 customInstructions = prefs[Keys.CUSTOM_INSTRUCTIONS].orEmpty(),
                 autoFollowUps = prefs[Keys.AUTO_FOLLOW_UPS] ?: true,
@@ -126,6 +147,34 @@ class AppSettingsRepository(context: Context) {
 
     suspend fun setDefaultMode(mode: AiMode) {
         appContext.dataStore.edit { it[Keys.DEFAULT_MODE] = mode.name }
+    }
+
+    suspend fun setPersona(persona: AiPersona) {
+        appContext.dataStore.edit { it[Keys.PERSONA] = persona.name }
+    }
+
+    suspend fun setCreativity(level: CreativityLevel) {
+        appContext.dataStore.edit { it[Keys.CREATIVITY] = level.name }
+    }
+
+    suspend fun setMemoryDepth(depth: MemoryDepth) {
+        appContext.dataStore.edit { it[Keys.MEMORY_DEPTH] = depth.name }
+    }
+
+    suspend fun setImageStyle(style: ImageStyle) {
+        appContext.dataStore.edit { it[Keys.IMAGE_STYLE] = style.name }
+    }
+
+    suspend fun setOutputLanguage(language: OutputLanguage) {
+        appContext.dataStore.edit { it[Keys.OUTPUT_LANGUAGE] = language.name }
+    }
+
+    suspend fun setSpeechSpeed(speed: SpeechSpeed) {
+        appContext.dataStore.edit { it[Keys.SPEECH_SPEED] = speed.name }
+    }
+
+    suspend fun setShowMessageStats(enabled: Boolean) {
+        appContext.dataStore.edit { it[Keys.SHOW_MESSAGE_STATS] = enabled }
     }
 
     suspend fun setResponseLength(length: ResponseLength) {

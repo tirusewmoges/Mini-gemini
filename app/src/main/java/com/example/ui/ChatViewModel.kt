@@ -7,9 +7,11 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.auth.AppCheckDiagnostics
+import com.example.auth.AppCheckMode
 import com.example.auth.refreshAndVerifyAppCheck
 import com.example.data.AccentStyle
 import com.example.data.AiMode
+import com.example.data.AiPersona
 import com.example.data.AppSettings
 import com.example.data.AppSettingsRepository
 import com.example.data.AttachedFileData
@@ -17,10 +19,15 @@ import com.example.data.AttachmentKind
 import com.example.data.ChatMessage
 import com.example.data.ChatRepository
 import com.example.data.Conversation
+import com.example.data.CreativityLevel
 import com.example.data.GeminiAiService
+import com.example.data.ImageStyle
 import com.example.data.InAppVoiceRecorder
 import com.example.data.MediaStorageHelper
+import com.example.data.MemoryDepth
+import com.example.data.OutputLanguage
 import com.example.data.ResponseLength
+import com.example.data.SpeechSpeed
 import com.example.data.ThemePreference
 import com.example.data.UiScale
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -70,6 +77,7 @@ data class ChatComposerState(
     val sessionImagesByMessageId: Map<String, Bitmap> = emptyMap(),
     val isRecordingVoice: Boolean = false,
     val isTranscribingVoice: Boolean = false,
+    val isEnhancingPrompt: Boolean = false,
     val voiceSeconds: Int = 0,
     val voiceAmplitude: Float = 0.12f
 )
@@ -94,6 +102,9 @@ class ChatViewModel(
 
     private val _transcribedVoiceEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val transcribedVoiceEvents: SharedFlow<String> = _transcribedVoiceEvents.asSharedFlow()
+
+    private val _enhancedPromptEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val enhancedPromptEvents: SharedFlow<String> = _enhancedPromptEvents.asSharedFlow()
 
     val settingsState: StateFlow<AppSettings> = settingsRepository.settingsFlow
         .stateIn(
@@ -419,6 +430,43 @@ class ChatViewModel(
         sendMessageInternal(rawPrompt = rawPrompt, voiceAudio = null)
     }
 
+    fun enhanceDraftPrompt(rawDraft: String) {
+        val draft = rawDraft.trim()
+        if (draft.isEmpty() || _composerState.value.isEnhancingPrompt || _composerState.value.isGenerating) {
+            return
+        }
+        val mode = _composerState.value.selectedMode
+        viewModelScope.launch {
+            _composerState.update { it.copy(isEnhancingPrompt = true, aiError = null) }
+            try {
+                val upgraded = executeWithAppCheckRecovery {
+                    aiService.enhancePrompt(draft, mode)
+                }
+                if (upgraded.isNotBlank()) {
+                    _enhancedPromptEvents.tryEmit(upgraded)
+                }
+            } catch (e: TimeoutCancellationException) {
+                _composerState.update { it.copy(aiError = "Prompt enhancer timed out.") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Prompt enhance failed", e)
+                _composerState.update { it.copy(aiError = formatAiError(e, "Could not enhance prompt.")) }
+            } finally {
+                _composerState.update { it.copy(isEnhancingPrompt = false) }
+            }
+        }
+    }
+
+    fun transformReply(replyText: String, styleInstruction: String) {
+        val clean = replyText.trim().take(4000)
+        if (clean.isEmpty() || _composerState.value.isGenerating) return
+        sendMessageInternal(
+            rawPrompt = "$styleInstruction\n\nPrevious answer:\n$clean",
+            voiceAudio = null
+        )
+    }
+
     private fun sendMessageInternal(rawPrompt: String, voiceAudio: ByteArray?) {
         val prompt = rawPrompt.trim()
         val state = _composerState.value
@@ -518,7 +566,8 @@ class ChatViewModel(
                     val imageResult = executeWithAppCheckRecovery {
                         aiService.generateOrEditImage(
                             prompt = effectivePrompt,
-                            inputBitmap = imageToSend
+                            inputBitmap = imageToSend,
+                            imageStyle = settings.imageStyle
                         )
                     }
 
@@ -564,7 +613,11 @@ class ChatViewModel(
                             attachedImage = imageToSend,
                             attachedFile = fileAttachment,
                             recordedVoiceAudio = voiceAudio,
+                            persona = settings.persona,
+                            creativity = settings.creativity,
+                            memoryDepth = settings.memoryDepth,
                             responseLength = settings.responseLength,
+                            outputLanguage = settings.outputLanguage,
                             customInstructions = settings.customInstructions
                         ).collect { chunk ->
                             finalReply = chunk.accumulatedText
@@ -657,11 +710,29 @@ class ChatViewModel(
             throw e
         } catch (e: Exception) {
             val msg = e.localizedMessage.orEmpty()
-            if (!msg.contains("app check", ignoreCase = true)) {
+            val isRateLimit = msg.contains("too many", ignoreCase = true) ||
+                msg.contains("throttl", ignoreCase = true)
+            val isAppCheckError = isRateLimit ||
+                msg.contains("app check", ignoreCase = true) ||
+                msg.contains("recaptcha", ignoreCase = true)
+            if (!isAppCheckError) {
                 throw e
             }
-            Log.w(TAG, "App Check error intercepted; attempting automatic token refresh & retry", e)
-            val verification = refreshAndVerifyAppCheck(appContext)
+            if (isRateLimit || AppCheckDiagnostics.isRateLimited()) {
+                val secs = AppCheckDiagnostics.remainingCooldownSeconds().coerceAtLeast(30)
+                throw IllegalStateException(
+                    "reCAPTCHA blocked with Too Many Attempts (cooldown ~${secs}s). Tap 'App Check Setup' to switch to Debug UUID or Manual mode.",
+                    e
+                )
+            }
+            if (AppCheckDiagnostics.activeMode == AppCheckMode.MANUAL_RECAPTCHA) {
+                throw IllegalStateException(
+                    "Manual reCAPTCHA mode: tap 'App Check Setup' to verify your token once.",
+                    e
+                )
+            }
+            Log.w(TAG, "App Check error intercepted; checking cached token cleanly", e)
+            val verification = refreshAndVerifyAppCheck(appContext, forceRefresh = false)
             if (verification.isValid) {
                 Log.d(TAG, "App Check recovered via ${verification.provider}; retrying AI call.")
                 block()
@@ -673,11 +744,12 @@ class ChatViewModel(
 
     private fun formatAiError(e: Exception, fallback: String): String {
         val raw = e.localizedMessage ?: fallback
-        return if (raw.contains("app check", ignoreCase = true) &&
+        return if ((raw.contains("app check", ignoreCase = true) ||
+                raw.contains("too many", ignoreCase = true)) &&
             !raw.contains(AppCheckDiagnostics.activeProvider, ignoreCase = true)
         ) {
             val extra = AppCheckDiagnostics.lastErrorDetail
-            if (!extra.isNullOrBlank()) {
+            if (!extra.isNullOrBlank() && !raw.contains(extra, ignoreCase = true)) {
                 "$raw (${AppCheckDiagnostics.activeProvider}: $extra)"
             } else {
                 "$raw (${AppCheckDiagnostics.activeProvider})"
@@ -722,7 +794,11 @@ class ChatViewModel(
                         history = priorHistory,
                         prompt = lastUserMsg.text,
                         attachedImage = cachedImage,
+                        persona = settings.persona,
+                        creativity = settings.creativity,
+                        memoryDepth = settings.memoryDepth,
                         responseLength = settings.responseLength,
+                        outputLanguage = settings.outputLanguage,
                         customInstructions = settings.customInstructions
                     ).collect { chunk ->
                         finalReply = chunk.accumulatedText
@@ -832,6 +908,34 @@ class ChatViewModel(
 
     fun setDefaultMode(mode: AiMode) {
         viewModelScope.launch { settingsRepository.setDefaultMode(mode) }
+    }
+
+    fun setPersona(persona: AiPersona) {
+        viewModelScope.launch { settingsRepository.setPersona(persona) }
+    }
+
+    fun setCreativity(level: CreativityLevel) {
+        viewModelScope.launch { settingsRepository.setCreativity(level) }
+    }
+
+    fun setMemoryDepth(depth: MemoryDepth) {
+        viewModelScope.launch { settingsRepository.setMemoryDepth(depth) }
+    }
+
+    fun setImageStyle(style: ImageStyle) {
+        viewModelScope.launch { settingsRepository.setImageStyle(style) }
+    }
+
+    fun setOutputLanguage(language: OutputLanguage) {
+        viewModelScope.launch { settingsRepository.setOutputLanguage(language) }
+    }
+
+    fun setSpeechSpeed(speed: SpeechSpeed) {
+        viewModelScope.launch { settingsRepository.setSpeechSpeed(speed) }
+    }
+
+    fun setShowMessageStats(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setShowMessageStats(enabled) }
     }
 
     fun setResponseLength(length: ResponseLength) {
