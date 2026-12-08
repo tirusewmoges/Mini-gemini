@@ -44,14 +44,15 @@ enum class UiScale(
 }
 
 enum class AccentStyle(val label: String) {
+    EMBER("Ember"),
+    SOLAR("Solar"),
     AURORA("Aurora"),
     EMERALD("Emerald"),
-    CRIMSON("Crimson"),
-    SOLAR("Solar");
+    CRIMSON("Crimson");
 
     companion object {
         fun fromRaw(raw: String?): AccentStyle =
-            entries.firstOrNull { it.name == raw } ?: AURORA
+            entries.firstOrNull { it.name == raw } ?: EMBER
     }
 }
 
@@ -69,7 +70,7 @@ enum class ResponseLength(val label: String, val instructionHint: String) {
 data class AppSettings(
     val theme: ThemePreference = ThemePreference.SYSTEM,
     val uiScale: UiScale = UiScale.NORMAL,
-    val accentStyle: AccentStyle = AccentStyle.AURORA,
+    val accentStyle: AccentStyle = AccentStyle.EMBER,
     val defaultMode: AiMode = AiMode.CHAT,
     val persona: AiPersona = AiPersona.GENERAL,
     val creativity: CreativityLevel = CreativityLevel.BALANCED,
@@ -77,6 +78,7 @@ data class AppSettings(
     val imageStyle: ImageStyle = ImageStyle.AUTO,
     val outputLanguage: OutputLanguage = OutputLanguage.AUTO,
     val speechSpeed: SpeechSpeed = SpeechSpeed.NORMAL,
+    val aiVoice: AiVoice = AiVoice.SULAFAT,
     val showMessageStats: Boolean = true,
     val responseLength: ResponseLength = ResponseLength.BALANCED,
     val customInstructions: String = "",
@@ -98,6 +100,7 @@ class AppSettingsRepository(context: Context) {
         val IMAGE_STYLE = stringPreferencesKey("ai_image_style")
         val OUTPUT_LANGUAGE = stringPreferencesKey("ai_output_language")
         val SPEECH_SPEED = stringPreferencesKey("speech_speed")
+        val AI_VOICE = stringPreferencesKey("ai_voice")
         val SHOW_MESSAGE_STATS = booleanPreferencesKey("show_message_stats")
         val RESPONSE_LENGTH = stringPreferencesKey("response_length")
         val CUSTOM_INSTRUCTIONS = stringPreferencesKey("custom_instructions")
@@ -125,6 +128,7 @@ class AppSettingsRepository(context: Context) {
                 imageStyle = ImageStyle.fromRaw(prefs[Keys.IMAGE_STYLE]),
                 outputLanguage = OutputLanguage.fromRaw(prefs[Keys.OUTPUT_LANGUAGE]),
                 speechSpeed = SpeechSpeed.fromRaw(prefs[Keys.SPEECH_SPEED]),
+                aiVoice = AiVoice.fromRaw(prefs[Keys.AI_VOICE]),
                 showMessageStats = prefs[Keys.SHOW_MESSAGE_STATS] ?: true,
                 responseLength = ResponseLength.fromRaw(prefs[Keys.RESPONSE_LENGTH]),
                 customInstructions = prefs[Keys.CUSTOM_INSTRUCTIONS].orEmpty(),
@@ -171,6 +175,10 @@ class AppSettingsRepository(context: Context) {
 
     suspend fun setSpeechSpeed(speed: SpeechSpeed) {
         appContext.dataStore.edit { it[Keys.SPEECH_SPEED] = speed.name }
+    }
+
+    suspend fun setAiVoice(voice: AiVoice) {
+        appContext.dataStore.edit { it[Keys.AI_VOICE] = voice.name }
     }
 
     suspend fun setShowMessageStats(enabled: Boolean) {

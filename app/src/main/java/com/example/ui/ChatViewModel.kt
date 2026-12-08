@@ -7,20 +7,23 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.auth.AppCheckDiagnostics
-import com.example.auth.AppCheckMode
 import com.example.auth.refreshAndVerifyAppCheck
 import com.example.data.AccentStyle
 import com.example.data.AiMode
 import com.example.data.AiPersona
+import com.example.data.AiVoice
 import com.example.data.AppSettings
 import com.example.data.AppSettingsRepository
 import com.example.data.AttachedFileData
 import com.example.data.AttachmentKind
 import com.example.data.ChatMessage
 import com.example.data.ChatRepository
+import com.example.data.CloudFile
+import com.example.data.CloudFileRepository
 import com.example.data.Conversation
 import com.example.data.CreativityLevel
 import com.example.data.GeminiAiService
+import com.example.data.GeminiAudioPlayer
 import com.example.data.ImageStyle
 import com.example.data.InAppVoiceRecorder
 import com.example.data.MediaStorageHelper
@@ -78,6 +81,9 @@ data class ChatComposerState(
     val isRecordingVoice: Boolean = false,
     val isTranscribingVoice: Boolean = false,
     val isEnhancingPrompt: Boolean = false,
+    val isUploadingCloudFile: Boolean = false,
+    val speakingMessageKey: String? = null,
+    val isSynthesizingSpeech: Boolean = false,
     val voiceSeconds: Int = 0,
     val voiceAmplitude: Float = 0.12f
 )
@@ -86,6 +92,7 @@ data class ChatComposerState(
 class ChatViewModel(
     private val appContext: Context,
     private val repository: ChatRepository,
+    private val cloudFileRepository: CloudFileRepository,
     private val aiService: GeminiAiService,
     private val settingsRepository: AppSettingsRepository,
     private val currentUserId: String
@@ -97,14 +104,14 @@ class ChatViewModel(
     private val _composerState = MutableStateFlow(ChatComposerState())
     val composerState: StateFlow<ChatComposerState> = _composerState.asStateFlow()
 
-    private val _autoSpeakEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
-    val autoSpeakEvents: SharedFlow<String> = _autoSpeakEvents.asSharedFlow()
-
     private val _transcribedVoiceEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val transcribedVoiceEvents: SharedFlow<String> = _transcribedVoiceEvents.asSharedFlow()
 
     private val _enhancedPromptEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val enhancedPromptEvents: SharedFlow<String> = _enhancedPromptEvents.asSharedFlow()
+
+    private val _statusMessages = MutableSharedFlow<String>(extraBufferCapacity = 3)
+    val statusMessages: SharedFlow<String> = _statusMessages.asSharedFlow()
 
     val settingsState: StateFlow<AppSettings> = settingsRepository.settingsFlow
         .stateIn(
@@ -114,8 +121,10 @@ class ChatViewModel(
         )
 
     private val voiceRecorder = InAppVoiceRecorder()
+    private val audioPlayer = GeminiAudioPlayer()
     private var voiceTimerJob: Job? = null
     private var activeGenerationJob: Job? = null
+    private var speechJob: Job? = null
     private var hasUserSelectedModeInSession = false
 
     val conversationsState: StateFlow<UiState<List<Conversation>>> =
@@ -129,6 +138,24 @@ class ChatViewModel(
                 val rootError = firestoreError ?: error
                 Log.w(TAG, "Error observing conversations", rootError)
                 emit(UiState.Error(rootError.localizedMessage ?: "Failed to load conversations."))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+                initialValue = UiState.Loading
+            )
+
+    val cloudFilesState: StateFlow<UiState<List<CloudFile>>> =
+        cloudFileRepository.observeCloudFiles(currentUserId)
+            .map<List<CloudFile>, UiState<List<CloudFile>>> { UiState.Success(it) }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                val rootError = firestoreError ?: error
+                Log.w(TAG, "Error observing cloud files", rootError)
+                emit(UiState.Error(rootError.localizedMessage ?: "Failed to load cloud files."))
             }
             .stateIn(
                 scope = viewModelScope,
@@ -177,6 +204,8 @@ class ChatViewModel(
     override fun onCleared() {
         voiceTimerJob?.cancel()
         voiceRecorder.stopAndDiscard()
+        speechJob?.cancel()
+        audioPlayer.release()
         super.onCleared()
     }
 
@@ -204,6 +233,7 @@ class ChatViewModel(
     fun selectConversation(conversation: Conversation) {
         activeGenerationJob?.cancel()
         cancelVoiceRecording()
+        stopSpeakingAi()
         _activeConversationId.value = conversation.id
         hasUserSelectedModeInSession = true
         _composerState.update {
@@ -222,6 +252,7 @@ class ChatViewModel(
     fun startNewChat() {
         activeGenerationJob?.cancel()
         cancelVoiceRecording()
+        stopSpeakingAi()
         _activeConversationId.value = null
         hasUserSelectedModeInSession = false
         _composerState.update {
@@ -292,6 +323,142 @@ class ChatViewModel(
         }
     }
 
+    fun uploadImageUriToCloud(uri: Uri) {
+        viewModelScope.launch {
+            _composerState.update { it.copy(isUploadingCloudFile = true) }
+            try {
+                val bmp = withContext(Dispatchers.IO) {
+                    MediaStorageHelper.decodeScaledBitmap(appContext, uri)
+                }
+                if (bmp == null) {
+                    _statusMessages.tryEmit("Could not decode image for cloud upload.")
+                    return@launch
+                }
+                val result = cloudFileRepository.uploadBitmap(
+                    userId = currentUserId,
+                    bitmap = bmp,
+                    fileName = "photo_${System.currentTimeMillis()}.jpg"
+                )
+                result.onSuccess {
+                    _statusMessages.tryEmit("Photo uploaded to My Cloud Files.")
+                }.onFailure { err ->
+                    _statusMessages.tryEmit(err.localizedMessage ?: "Cloud photo upload failed.")
+                }
+            } finally {
+                _composerState.update { it.copy(isUploadingCloudFile = false) }
+            }
+        }
+    }
+
+    fun uploadFileUriToCloud(uri: Uri) {
+        viewModelScope.launch {
+            _composerState.update { it.copy(isUploadingCloudFile = true) }
+            try {
+                val readResult = withContext(Dispatchers.IO) {
+                    MediaStorageHelper.readAttachedFile(appContext, uri)
+                }
+                val attached = readResult.getOrElse { err ->
+                    _statusMessages.tryEmit(err.localizedMessage ?: "Could not read selected file.")
+                    return@launch
+                }
+                val uploadResult = cloudFileRepository.uploadAttachedFile(currentUserId, attached)
+                uploadResult.onSuccess {
+                    _statusMessages.tryEmit("Saved \"${attached.name}\" to My Cloud Files.")
+                }.onFailure { err ->
+                    _statusMessages.tryEmit(err.localizedMessage ?: "Cloud upload failed.")
+                }
+            } finally {
+                _composerState.update { it.copy(isUploadingCloudFile = false) }
+            }
+        }
+    }
+
+    fun saveBitmapToCloud(bitmap: Bitmap, suggestedName: String) {
+        viewModelScope.launch {
+            _composerState.update { it.copy(isUploadingCloudFile = true) }
+            try {
+                val result = cloudFileRepository.uploadBitmap(currentUserId, bitmap, suggestedName)
+                result.onSuccess {
+                    _statusMessages.tryEmit("Picture synced to My Cloud Files.")
+                }.onFailure { err ->
+                    _statusMessages.tryEmit(err.localizedMessage ?: "Could not save picture to Cloud.")
+                }
+            } finally {
+                _composerState.update { it.copy(isUploadingCloudFile = false) }
+            }
+        }
+    }
+
+    fun saveMessageNoteToCloud(title: String, text: String) {
+        viewModelScope.launch {
+            _composerState.update { it.copy(isUploadingCloudFile = true) }
+            try {
+                val safeTitle = title.trim().ifBlank { "gemini_reply_${System.currentTimeMillis()}.md" }
+                val result = cloudFileRepository.saveTextNote(currentUserId, safeTitle, text)
+                result.onSuccess {
+                    _statusMessages.tryEmit("Saved note to My Cloud Files.")
+                }.onFailure { err ->
+                    _statusMessages.tryEmit(err.localizedMessage ?: "Could not save note to Cloud.")
+                }
+            } finally {
+                _composerState.update { it.copy(isUploadingCloudFile = false) }
+            }
+        }
+    }
+
+    fun attachCloudFileToComposer(cloudFile: CloudFile, autoAnalyze: Boolean = false) {
+        viewModelScope.launch {
+            val attached = cloudFileRepository.toAttachedFileData(cloudFile)
+            if (attached == null) {
+                _statusMessages.tryEmit("Unable to load \"${cloudFile.name}\" from Cloud Files.")
+                return@launch
+            }
+            if (attached.kind == AttachmentKind.IMAGE && attached.bitmap != null) {
+                _composerState.update {
+                    it.copy(attachedImage = attached.bitmap, attachedFile = null, aiError = null)
+                }
+            } else {
+                _composerState.update {
+                    it.copy(attachedFile = attached, aiError = null)
+                }
+            }
+            if (autoAnalyze) {
+                sendMessageInternal(
+                    rawPrompt = "Analyze my cloud file \"${cloudFile.name}\" and highlight the key details.",
+                    voiceAudio = null
+                )
+            } else {
+                _statusMessages.tryEmit("Attached \"${cloudFile.name}\" from Cloud Files.")
+            }
+        }
+    }
+
+    fun togglePinCloudFile(cloudFile: CloudFile) {
+        viewModelScope.launch {
+            cloudFileRepository.updateCloudFile(
+                userId = currentUserId,
+                fileId = cloudFile.id,
+                pinned = !cloudFile.pinned
+            )
+        }
+    }
+
+    fun renameCloudFile(fileId: String, newName: String) {
+        viewModelScope.launch {
+            cloudFileRepository.updateCloudFile(
+                userId = currentUserId,
+                fileId = fileId,
+                name = newName
+            )
+        }
+    }
+
+    fun deleteCloudFile(fileId: String) {
+        viewModelScope.launch {
+            cloudFileRepository.deleteCloudFile(currentUserId, fileId)
+        }
+    }
+
     fun clearAttachedImage() {
         _composerState.update { it.copy(attachedImage = null) }
     }
@@ -304,8 +471,84 @@ class ChatViewModel(
         _composerState.update { it.copy(aiError = null) }
     }
 
+    fun speakMessageWithAi(messageKey: String, rawText: String) {
+        val currentKey = _composerState.value.speakingMessageKey
+        if (currentKey == messageKey) {
+            stopSpeakingAi()
+            return
+        }
+        val cleanSpeakable = aiService.prepareSpeakableText(rawText)
+        if (cleanSpeakable.isEmpty()) {
+            _statusMessages.tryEmit("Nothing speakable in this message.")
+            return
+        }
+
+        speechJob?.cancel()
+        audioPlayer.stop()
+
+        val settings = settingsState.value
+        val voice = settings.aiVoice
+        val speed = settings.speechSpeed
+        val cacheKey = audioPlayer.cacheKey(cleanSpeakable, voice)
+
+        speechJob = viewModelScope.launch {
+            _composerState.update {
+                it.copy(
+                    speakingMessageKey = messageKey,
+                    isSynthesizingSpeech = true
+                )
+            }
+            try {
+                executeWithAppCheckRecovery {
+                    audioPlayer.playStreamedSpeech(
+                        cacheKey = cacheKey,
+                        speed = speed,
+                        audioChunks = aiService.streamSpeechAudio(cleanSpeakable, voice),
+                        onFirstAudioChunk = {
+                            _composerState.update { state ->
+                                if (state.speakingMessageKey == messageKey) {
+                                    state.copy(isSynthesizingSpeech = false)
+                                } else state
+                            }
+                        }
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Gemini Studio AI speech failed", e)
+                _statusMessages.tryEmit(formatAiError(e, "AI voice playback failed."))
+            } finally {
+                _composerState.update { state ->
+                    if (state.speakingMessageKey == messageKey) {
+                        state.copy(speakingMessageKey = null, isSynthesizingSpeech = false)
+                    } else state
+                }
+            }
+        }
+    }
+
+    fun previewAiVoice(voice: AiVoice) {
+        val sample = "Selam! I am Mini Gemini speaking with the ${voice.label} studio voice. " +
+            "ሰላም! አማርኛ፣ Afaan Oromoo፣ ትግርኛ እና ሌሎች ቋንቋዎችን በተፈጥሮ ድምፅ መናገር እችላለሁ።"
+        viewModelScope.launch {
+            settingsRepository.setAiVoice(voice)
+        }
+        speakMessageWithAi("voice_preview", sample)
+    }
+
+    fun stopSpeakingAi() {
+        speechJob?.cancel()
+        speechJob = null
+        audioPlayer.stop()
+        _composerState.update {
+            it.copy(speakingMessageKey = null, isSynthesizingSpeech = false)
+        }
+    }
+
     fun startVoiceRecording() {
         if (_composerState.value.isGenerating || _composerState.value.isRecordingVoice) return
+        stopSpeakingAi()
         val result = voiceRecorder.start(appContext)
         result.onFailure { err ->
             _composerState.update {
@@ -631,18 +874,16 @@ class ChatViewModel(
                         }
                     }
 
+                    var savedModelMsgId: String? = null
                     if (finalReply.isNotBlank()) {
-                        repository.addMessage(
+                        savedModelMsgId = repository.addMessage(
                             userId = currentUserId,
                             conversationId = convId,
                             role = "model",
                             text = finalReply,
                             modelUsed = modelUsed,
                             hasImage = false
-                        )
-                        if (settings.autoSpeakReplies) {
-                            _autoSpeakEvents.tryEmit(finalReply)
-                        }
+                        ).getOrNull()
                     }
 
                     _composerState.update {
@@ -652,6 +893,10 @@ class ChatViewModel(
                             streamingText = "",
                             streamingModel = null
                         )
+                    }
+
+                    if (finalReply.isNotBlank() && settings.autoSpeakReplies) {
+                        speakMessageWithAi(savedModelMsgId ?: "auto_${finalReply.hashCode()}", finalReply)
                     }
 
                     if (settings.autoFollowUps) {
@@ -710,34 +955,23 @@ class ChatViewModel(
             throw e
         } catch (e: Exception) {
             val msg = e.localizedMessage.orEmpty()
-            val isRateLimit = msg.contains("too many", ignoreCase = true) ||
+            val isAppCheckError = msg.contains("app check", ignoreCase = true) ||
+                msg.contains("appcheck", ignoreCase = true) ||
+                msg.contains("too many", ignoreCase = true) ||
                 msg.contains("throttl", ignoreCase = true)
-            val isAppCheckError = isRateLimit ||
-                msg.contains("app check", ignoreCase = true) ||
-                msg.contains("recaptcha", ignoreCase = true)
             if (!isAppCheckError) {
                 throw e
             }
-            if (isRateLimit || AppCheckDiagnostics.isRateLimited()) {
-                val secs = AppCheckDiagnostics.remainingCooldownSeconds().coerceAtLeast(30)
-                throw IllegalStateException(
-                    "reCAPTCHA blocked with Too Many Attempts (cooldown ~${secs}s). Tap 'App Check Setup' to switch to Debug UUID or Manual mode.",
-                    e
-                )
-            }
-            if (AppCheckDiagnostics.activeMode == AppCheckMode.MANUAL_RECAPTCHA) {
-                throw IllegalStateException(
-                    "Manual reCAPTCHA mode: tap 'App Check Setup' to verify your token once.",
-                    e
-                )
-            }
-            Log.w(TAG, "App Check error intercepted; checking cached token cleanly", e)
+            Log.w(TAG, "App Check error intercepted; checking provider token", e)
             val verification = refreshAndVerifyAppCheck(appContext, forceRefresh = false)
             if (verification.isValid) {
-                Log.d(TAG, "App Check recovered via ${verification.provider}; retrying AI call.")
+                Log.d(TAG, "App Check verified via ${verification.provider}; retrying AI call.")
                 block()
             } else {
-                throw IllegalStateException(verification.detail, e)
+                throw IllegalStateException(
+                    "App Check token needs Debug Key UUID registration (${AppCheckDiagnostics.activeProvider}). Tap 'Fix UUID' to copy & register your UUID once.",
+                    e
+                )
             }
         }
     }
@@ -745,15 +979,10 @@ class ChatViewModel(
     private fun formatAiError(e: Exception, fallback: String): String {
         val raw = e.localizedMessage ?: fallback
         return if ((raw.contains("app check", ignoreCase = true) ||
-                raw.contains("too many", ignoreCase = true)) &&
+                raw.contains("appcheck", ignoreCase = true)) &&
             !raw.contains(AppCheckDiagnostics.activeProvider, ignoreCase = true)
         ) {
-            val extra = AppCheckDiagnostics.lastErrorDetail
-            if (!extra.isNullOrBlank() && !raw.contains(extra, ignoreCase = true)) {
-                "$raw (${AppCheckDiagnostics.activeProvider}: $extra)"
-            } else {
-                "$raw (${AppCheckDiagnostics.activeProvider})"
-            }
+            "$raw (${AppCheckDiagnostics.activeProvider})"
         } else {
             raw
         }
@@ -811,20 +1040,21 @@ class ChatViewModel(
                         }
                     }
                 }
+                var savedId: String? = null
                 if (finalReply.isNotBlank()) {
-                    repository.addMessage(
+                    savedId = repository.addMessage(
                         userId = currentUserId,
                         conversationId = convId,
                         role = "model",
                         text = finalReply,
                         modelUsed = modelUsed
-                    )
-                    if (settings.autoSpeakReplies) {
-                        _autoSpeakEvents.tryEmit(finalReply)
-                    }
+                    ).getOrNull()
                 }
                 _composerState.update {
                     it.copy(isGenerating = false, streamingText = "", streamingModel = null)
+                }
+                if (finalReply.isNotBlank() && settings.autoSpeakReplies) {
+                    speakMessageWithAi(savedId ?: "auto_${finalReply.hashCode()}", finalReply)
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Regenerate timed out", e)
@@ -932,6 +1162,10 @@ class ChatViewModel(
 
     fun setSpeechSpeed(speed: SpeechSpeed) {
         viewModelScope.launch { settingsRepository.setSpeechSpeed(speed) }
+    }
+
+    fun setAiVoice(voice: AiVoice) {
+        viewModelScope.launch { settingsRepository.setAiVoice(voice) }
     }
 
     fun setShowMessageStats(enabled: Boolean) {

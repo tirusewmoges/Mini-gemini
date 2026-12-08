@@ -17,6 +17,60 @@ import com.example.data.UiScale
 
 val LocalUiScale = staticCompositionLocalOf { UiScale.NORMAL }
 
+private val EmberDarkColorScheme = darkColorScheme(
+    primary = EmberPrimaryDark,
+    onPrimary = EmberOnPrimaryDark,
+    primaryContainer = EmberPrimaryContainerDark,
+    onPrimaryContainer = EmberOnPrimaryContainerDark,
+    secondary = EmberSecondaryDark,
+    onSecondary = EmberOnSecondaryDark,
+    secondaryContainer = EmberSecondaryContainerDark,
+    onSecondaryContainer = EmberOnSecondaryContainerDark,
+    tertiary = EmberTertiaryDark,
+    onTertiary = EmberOnTertiaryDark,
+    tertiaryContainer = EmberTertiaryContainerDark,
+    onTertiaryContainer = EmberOnTertiaryContainerDark,
+    background = EmberBackgroundDark,
+    onBackground = EmberOnSurfaceDark,
+    surface = EmberSurfaceDark,
+    onSurface = EmberOnSurfaceDark,
+    surfaceVariant = EmberSurfaceVariantDark,
+    onSurfaceVariant = EmberOnSurfaceVariantDark,
+    surfaceContainerHigh = EmberSurfaceContainerHighDark,
+    outline = EmberOutlineDark,
+    error = AuroraErrorDark,
+    onError = AuroraOnErrorDark,
+    errorContainer = AuroraErrorContainerDark,
+    onErrorContainer = AuroraOnErrorContainerDark,
+)
+
+private val EmberLightColorScheme = lightColorScheme(
+    primary = EmberPrimaryLight,
+    onPrimary = EmberOnPrimaryLight,
+    primaryContainer = EmberPrimaryContainerLight,
+    onPrimaryContainer = EmberOnPrimaryContainerLight,
+    secondary = EmberSecondaryLight,
+    onSecondary = EmberOnSecondaryLight,
+    secondaryContainer = EmberSecondaryContainerLight,
+    onSecondaryContainer = EmberOnSecondaryContainerLight,
+    tertiary = EmberTertiaryLight,
+    onTertiary = EmberOnTertiaryLight,
+    tertiaryContainer = EmberTertiaryContainerLight,
+    onTertiaryContainer = EmberOnTertiaryContainerLight,
+    background = EmberBackgroundLight,
+    onBackground = EmberOnSurfaceLight,
+    surface = EmberSurfaceLight,
+    onSurface = EmberOnSurfaceLight,
+    surfaceVariant = EmberSurfaceVariantLight,
+    onSurfaceVariant = EmberOnSurfaceVariantLight,
+    surfaceContainerHigh = EmberSurfaceContainerHighLight,
+    outline = EmberOutlineLight,
+    error = AuroraErrorLight,
+    onError = AuroraOnErrorLight,
+    errorContainer = AuroraErrorContainerLight,
+    onErrorContainer = AuroraOnErrorContainerLight,
+)
+
 private val DarkColorScheme = darkColorScheme(
     primary = AuroraPrimaryDark,
     onPrimary = AuroraOnPrimaryDark,
@@ -74,6 +128,7 @@ private val LightColorScheme = lightColorScheme(
 fun colorSchemeFor(darkTheme: Boolean, accentStyle: AccentStyle): ColorScheme {
     val base = if (darkTheme) DarkColorScheme else LightColorScheme
     return when (accentStyle) {
+        AccentStyle.EMBER -> if (darkTheme) EmberDarkColorScheme else EmberLightColorScheme
         AccentStyle.AURORA -> base
         AccentStyle.EMERALD -> if (darkTheme) {
             base.copy(
@@ -160,7 +215,7 @@ val MiniGeminiShapes = Shapes(
 fun MiniGeminiTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     uiScale: UiScale = UiScale.NORMAL,
-    accentStyle: AccentStyle = AccentStyle.AURORA,
+    accentStyle: AccentStyle = AccentStyle.EMBER,
     content: @Composable () -> Unit
 ) {
     val colorScheme = remember(darkTheme, accentStyle) {

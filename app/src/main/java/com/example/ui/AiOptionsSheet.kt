@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -20,6 +22,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.AccentStyle
 import com.example.data.AiPersona
+import com.example.data.AiVoice
 import com.example.data.AppSettings
 import com.example.data.CreativityLevel
 import com.example.data.ImageStyle
@@ -50,6 +54,7 @@ import com.example.ui.theme.colorSchemeFor
 @Composable
 fun AiOptionsSheet(
     settings: AppSettings,
+    isSpeakingPreview: Boolean,
     onDismiss: () -> Unit,
     onSelectPersona: (AiPersona) -> Unit,
     onSelectCreativity: (CreativityLevel) -> Unit,
@@ -57,6 +62,9 @@ fun AiOptionsSheet(
     onSelectMemoryDepth: (MemoryDepth) -> Unit,
     onSelectImageStyle: (ImageStyle) -> Unit,
     onSelectOutputLanguage: (OutputLanguage) -> Unit,
+    onSelectAiVoice: (AiVoice) -> Unit,
+    onPreviewAiVoice: (AiVoice) -> Unit,
+    onStopSpeaking: () -> Unit,
     onSelectSpeechSpeed: (SpeechSpeed) -> Unit,
     onSelectUiScale: (UiScale) -> Unit,
     onSelectAccentStyle: (AccentStyle) -> Unit,
@@ -104,7 +112,7 @@ fun AiOptionsSheet(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Fine-tune intelligence, memory, picture style, and size.",
+                        text = "Fine-tune intelligence, studio AI voice, languages, and size.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -202,7 +210,7 @@ fun AiOptionsSheet(
                 }
             }
 
-            OptionSectionLabel("Reply Language")
+            OptionSectionLabel("Reply Language (incl. አማርኛ, Oromoo, ትግርኛ)")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -214,6 +222,42 @@ fun AiOptionsSheet(
                         selected = settings.outputLanguage == lang,
                         onClick = { onSelectOutputLanguage(lang) },
                         label = { Text(lang.label) }
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                OptionSectionLabel("Gemini Studio AI Voice")
+                OutlinedButton(
+                    onClick = {
+                        if (isSpeakingPreview) onStopSpeaking() else onPreviewAiVoice(settings.aiVoice)
+                    },
+                    modifier = Modifier.testTag("options_preview_voice_button")
+                ) {
+                    Icon(
+                        imageVector = if (isSpeakingPreview) AppIcons.StopCircle else AppIcons.VolumeUp,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (isSpeakingPreview) "Stop" else "Test Voice")
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AiVoice.entries.forEach { voice ->
+                    FilterChip(
+                        selected = settings.aiVoice == voice,
+                        onClick = { onSelectAiVoice(voice) },
+                        label = { Text("${voice.label} (${voice.toneDesc})") }
                     )
                 }
             }
@@ -316,7 +360,7 @@ fun AiOptionsSheet(
                         fontWeight = FontWeight.Medium
                     )
                     Text(
-                        text = "Read answers aloud automatically",
+                        text = "Natural Gemini Studio AI voice (132 languages)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

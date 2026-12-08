@@ -4,8 +4,6 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -80,7 +78,6 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -124,7 +121,6 @@ import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,6 +134,7 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
 
     val conversationsState by viewModel.conversationsState.collectAsStateWithLifecycle()
+    val cloudFilesState by viewModel.cloudFilesState.collectAsStateWithLifecycle()
     val messagesState by viewModel.messagesState.collectAsStateWithLifecycle()
     val activeConversationId by viewModel.activeConversationId.collectAsStateWithLifecycle()
     val composerState by viewModel.composerState.collectAsStateWithLifecycle()
@@ -145,87 +142,16 @@ fun ChatScreen(
 
     var promptDraft by remember { mutableStateOf("") }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var showCloudFilesSheet by remember { mutableStateOf(false) }
     var showPromptToolkit by remember { mutableStateOf(false) }
     var showAiOptionsSheet by remember { mutableStateOf(false) }
     var showAppCheckSheet by remember { mutableStateOf(false) }
     var showAppUpdateSheet by remember { mutableStateOf(false) }
-    var speakingMessageKey by remember { mutableStateOf<String?>(null) }
-    var isTtsReady by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
-    var tts by remember { mutableStateOf<TextToSpeech?>(null) }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            tts?.stop()
-            tts?.shutdown()
-            tts = null
-        }
-    }
-
-    val speakText: (String, String) -> Unit = { key, rawText ->
-        val cleanText = rawText
-            .replace(Regex("```[a-zA-Z0-9]*"), "")
-            .replace("`", "")
-            .replace("**", "")
-            .take(3500)
-
-        if (speakingMessageKey == key) {
-            tts?.stop()
-            speakingMessageKey = null
-        } else {
-            val existing = tts
-            val rate = settings.speechSpeed.rate
-            if (existing != null && isTtsReady) {
-                speakingMessageKey = key
-                existing.setSpeechRate(rate)
-                existing.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, key)
-            } else if (existing == null) {
-                speakingMessageKey = key
-                var createdEngine: TextToSpeech? = null
-                createdEngine = TextToSpeech(context.applicationContext) { status ->
-                    if (status == TextToSpeech.SUCCESS) {
-                        val engine = createdEngine ?: return@TextToSpeech
-                        engine.language = Locale.getDefault()
-                        engine.setSpeechRate(rate)
-                        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                            override fun onStart(utteranceId: String?) {}
-                            override fun onDone(utteranceId: String?) {
-                                speakingMessageKey = null
-                            }
-
-                            @Deprecated("Deprecated in Java")
-                            override fun onError(utteranceId: String?) {
-                                speakingMessageKey = null
-                            }
-                        })
-                        isTtsReady = true
-                        engine.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, key)
-                    } else {
-                        speakingMessageKey = null
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Text-to-Speech is not ready on this device.")
-                        }
-                    }
-                }
-                tts = createdEngine
-            } else {
-                scope.launch {
-                    snackbarHostState.showSnackbar("Starting Text-to-Speech…")
-                }
-            }
-        }
-    }
-
     var pendingBitmapToSave by remember { mutableStateOf<Bitmap?>(null) }
-
-    LaunchedEffect(viewModel) {
-        viewModel.autoSpeakEvents.collect { reply ->
-            speakText("auto_${reply.hashCode()}", reply)
-        }
-    }
 
     LaunchedEffect(viewModel) {
         viewModel.transcribedVoiceEvents.collect { spoken ->
@@ -236,6 +162,12 @@ fun ChatScreen(
     LaunchedEffect(viewModel) {
         viewModel.enhancedPromptEvents.collect { upgraded ->
             promptDraft = upgraded
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.statusMessages.collect { status ->
+            snackbarHostState.showSnackbar(status)
         }
     }
 
@@ -252,6 +184,22 @@ fun ChatScreen(
     ) { uri ->
         if (uri != null) {
             viewModel.attachFileFromUri(uri)
+        }
+    }
+
+    val cloudPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.uploadImageUriToCloud(uri)
+        }
+    }
+
+    val cloudFilePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.uploadFileUriToCloud(uri)
         }
     }
 
@@ -328,7 +276,7 @@ fun ChatScreen(
     }
 
     val performSignOut: () -> Unit = {
-        tts?.stop()
+        viewModel.stopSpeakingAi()
         signOut(credentialManager = CredentialManager.create(context), scope = scope)
     }
 
@@ -386,6 +334,7 @@ fun ChatScreen(
                     onOpenSettings = onOpenSettings,
                     onOpenAppCheckSetup = { showAppCheckSheet = true },
                     onOpenAppUpdater = { showAppUpdateSheet = true },
+                    onOpenCloudFiles = { showCloudFilesSheet = true },
                     currentUser = currentUser,
                     currentTheme = settings.theme,
                     currentUiScale = settings.uiScale,
@@ -400,7 +349,6 @@ fun ChatScreen(
                     onExportChat = exportActiveChat,
                     messagesState = messagesState,
                     composerState = composerState,
-                    speakingMessageKey = speakingMessageKey,
                     promptDraft = promptDraft,
                     onPromptChange = { promptDraft = it },
                     onSendPrompt = { text ->
@@ -440,10 +388,17 @@ fun ChatScreen(
                     onRegenerate = viewModel::regenerateLastResponse,
                     onTransformReply = viewModel::transformReply,
                     onReusePrompt = { text -> promptDraft = text },
-                    onSpeakMessage = speakText,
+                    onSpeakMessage = viewModel::speakMessageWithAi,
                     onShareMessage = shareText,
                     onSaveImage = saveImage,
                     onShareImage = shareImage,
+                    onSaveImageToCloud = { bmp ->
+                        viewModel.saveBitmapToCloud(bmp, "gemini_art_${System.currentTimeMillis()}.jpg")
+                    },
+                    onSaveNoteToCloud = { text ->
+                        val title = activeTitle.ifBlank { "gemini_note" }.take(60) + ".md"
+                        viewModel.saveMessageNoteToCloud(title, text)
+                    },
                     onDismissError = viewModel::dismissAiError,
                     onAccountClick = { showAccountDialog = true },
                     snackbarHostState = snackbarHostState,
@@ -497,6 +452,7 @@ fun ChatScreen(
                     onOpenSettings = onOpenSettings,
                     onOpenAppCheckSetup = { showAppCheckSheet = true },
                     onOpenAppUpdater = { showAppUpdateSheet = true },
+                    onOpenCloudFiles = { showCloudFilesSheet = true },
                     currentUser = currentUser,
                     currentTheme = settings.theme,
                     currentUiScale = settings.uiScale,
@@ -511,7 +467,6 @@ fun ChatScreen(
                     onExportChat = exportActiveChat,
                     messagesState = messagesState,
                     composerState = composerState,
-                    speakingMessageKey = speakingMessageKey,
                     promptDraft = promptDraft,
                     onPromptChange = { promptDraft = it },
                     onSendPrompt = { text ->
@@ -551,10 +506,17 @@ fun ChatScreen(
                     onRegenerate = viewModel::regenerateLastResponse,
                     onTransformReply = viewModel::transformReply,
                     onReusePrompt = { text -> promptDraft = text },
-                    onSpeakMessage = speakText,
+                    onSpeakMessage = viewModel::speakMessageWithAi,
                     onShareMessage = shareText,
                     onSaveImage = saveImage,
                     onShareImage = shareImage,
+                    onSaveImageToCloud = { bmp ->
+                        viewModel.saveBitmapToCloud(bmp, "gemini_art_${System.currentTimeMillis()}.jpg")
+                    },
+                    onSaveNoteToCloud = { text ->
+                        val title = activeTitle.ifBlank { "gemini_note" }.take(60) + ".md"
+                        viewModel.saveMessageNoteToCloud(title, text)
+                    },
                     onDismissError = viewModel::dismissAiError,
                     onAccountClick = { showAccountDialog = true },
                     snackbarHostState = snackbarHostState,
@@ -563,6 +525,41 @@ fun ChatScreen(
                 )
             }
         }
+    }
+
+    if (showCloudFilesSheet) {
+        CloudFilesSheet(
+            cloudFilesState = cloudFilesState,
+            isUploading = composerState.isUploadingCloudFile,
+            onDismiss = { showCloudFilesSheet = false },
+            onUploadImageToCloud = {
+                cloudPhotoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onUploadDocumentToCloud = {
+                cloudFilePickerLauncher.launch(
+                    arrayOf(
+                        "application/pdf",
+                        "text/*",
+                        "application/json",
+                        "application/xml",
+                        "image/*"
+                    )
+                )
+            },
+            onAttachCloudFile = { file ->
+                viewModel.attachCloudFileToComposer(file, autoAnalyze = false)
+                showCloudFilesSheet = false
+            },
+            onAnalyzeCloudFile = { file ->
+                viewModel.attachCloudFileToComposer(file, autoAnalyze = true)
+                showCloudFilesSheet = false
+            },
+            onTogglePin = viewModel::togglePinCloudFile,
+            onRenameFile = { file, newName -> viewModel.renameCloudFile(file.id, newName) },
+            onDeleteFile = { file -> viewModel.deleteCloudFile(file.id) }
+        )
     }
 
     if (showPromptToolkit) {
@@ -579,6 +576,7 @@ fun ChatScreen(
     if (showAiOptionsSheet) {
         AiOptionsSheet(
             settings = settings,
+            isSpeakingPreview = composerState.speakingMessageKey == "voice_preview",
             onDismiss = { showAiOptionsSheet = false },
             onSelectPersona = viewModel::setPersona,
             onSelectCreativity = viewModel::setCreativity,
@@ -586,6 +584,9 @@ fun ChatScreen(
             onSelectMemoryDepth = viewModel::setMemoryDepth,
             onSelectImageStyle = viewModel::setImageStyle,
             onSelectOutputLanguage = viewModel::setOutputLanguage,
+            onSelectAiVoice = viewModel::setAiVoice,
+            onPreviewAiVoice = viewModel::previewAiVoice,
+            onStopSpeaking = viewModel::stopSpeakingAi,
             onSelectSpeechSpeed = viewModel::setSpeechSpeed,
             onSelectUiScale = viewModel::setUiScale,
             onSelectAccentStyle = viewModel::setAccentStyle,
@@ -639,6 +640,7 @@ private fun ChatMainPane(
     onOpenSettings: () -> Unit,
     onOpenAppCheckSetup: () -> Unit,
     onOpenAppUpdater: () -> Unit,
+    onOpenCloudFiles: () -> Unit,
     currentUser: FirebaseUser?,
     currentTheme: ThemePreference,
     currentUiScale: UiScale,
@@ -653,7 +655,6 @@ private fun ChatMainPane(
     onExportChat: () -> Unit,
     messagesState: UiState<List<ChatMessage>>,
     composerState: ChatComposerState,
-    speakingMessageKey: String?,
     promptDraft: String,
     onPromptChange: (String) -> Unit,
     onSendPrompt: (String) -> Unit,
@@ -676,6 +677,8 @@ private fun ChatMainPane(
     onShareMessage: (String) -> Unit,
     onSaveImage: (Bitmap) -> Unit,
     onShareImage: (Bitmap) -> Unit,
+    onSaveImageToCloud: (Bitmap) -> Unit,
+    onSaveNoteToCloud: (String) -> Unit,
     onDismissError: () -> Unit,
     onAccountClick: () -> Unit,
     snackbarHostState: SnackbarHostState,
@@ -706,6 +709,7 @@ private fun ChatMainPane(
                 onNewChat = onNewChat,
                 onSelectUiScale = onSelectUiScale,
                 onSelectAccentStyle = onSelectAccentStyle,
+                onOpenCloudFiles = onOpenCloudFiles,
                 onOpenAiOptions = onOpenAiOptions,
                 onOpenAppCheckSetup = onOpenAppCheckSetup,
                 onOpenAppUpdater = onOpenAppUpdater,
@@ -720,6 +724,7 @@ private fun ChatMainPane(
                 composerState = composerState,
                 onPromptChange = onPromptChange,
                 onSelectMode = onSelectMode,
+                onOpenCloudFiles = onOpenCloudFiles,
                 onOpenPromptToolkit = onOpenPromptToolkit,
                 onOpenAiOptions = onOpenAiOptions,
                 onEnhancePrompt = onEnhancePrompt,
@@ -791,8 +796,7 @@ private fun ChatMainPane(
                                 modifier = Modifier.weight(1f)
                             )
                             if (errorMsg.contains("app check", ignoreCase = true) ||
-                                errorMsg.contains("recaptcha", ignoreCase = true) ||
-                                errorMsg.contains("too many", ignoreCase = true)
+                                errorMsg.contains("uuid", ignoreCase = true)
                             ) {
                                 TextButton(
                                     onClick = onOpenAppCheckSetup,
@@ -852,6 +856,7 @@ private fun ChatMainPane(
                                 currentUser = currentUser,
                                 selectedMode = composerState.selectedMode,
                                 onSelectMode = onSelectMode,
+                                onOpenCloudFiles = onOpenCloudFiles,
                                 onOpenPromptToolkit = onOpenPromptToolkit,
                                 onOpenAiOptions = onOpenAiOptions,
                                 onStarterPromptClick = { starter ->
@@ -863,7 +868,6 @@ private fun ChatMainPane(
                             MessageFeed(
                                 messages = messages,
                                 composerState = composerState,
-                                speakingMessageKey = speakingMessageKey,
                                 showMessageStats = showMessageStats,
                                 onRegenerate = onRegenerate,
                                 onTransformReply = onTransformReply,
@@ -873,6 +877,8 @@ private fun ChatMainPane(
                                 onShareMessage = onShareMessage,
                                 onSaveImage = onSaveImage,
                                 onShareImage = onShareImage,
+                                onSaveImageToCloud = onSaveImageToCloud,
+                                onSaveNoteToCloud = onSaveNoteToCloud,
                                 onSuggestionClick = { suggestion ->
                                     onSendPrompt(suggestion)
                                 },
@@ -901,6 +907,7 @@ private fun ChatTopBar(
     onNewChat: () -> Unit,
     onSelectUiScale: (UiScale) -> Unit,
     onSelectAccentStyle: (AccentStyle) -> Unit,
+    onOpenCloudFiles: () -> Unit,
     onOpenAiOptions: () -> Unit,
     onOpenAppCheckSetup: () -> Unit,
     onOpenAppUpdater: () -> Unit,
@@ -954,7 +961,7 @@ private fun ChatTopBar(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.creative_mini_gemini_logo_1796758608451),
+                            painter = painterResource(id = R.drawable.img_mini_gemini_warm_logo_1796764900192),
                             contentDescription = "Mini Gemini logo",
                             modifier = Modifier
                                 .size(22.dp)
@@ -1066,6 +1073,16 @@ private fun ChatTopBar(
                         }
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                         DropdownMenuItem(
+                            text = { Text("My Cloud Files") },
+                            leadingIcon = {
+                                Icon(AppIcons.CloudSync, contentDescription = null)
+                            },
+                            onClick = {
+                                displayMenuExpanded = false
+                                onOpenCloudFiles()
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("AI & Model Options") },
                             leadingIcon = {
                                 Icon(AppIcons.Tune, contentDescription = null)
@@ -1086,7 +1103,7 @@ private fun ChatTopBar(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Check for Updates (APK)") },
+                            text = { Text("Check for App Updates") },
                             leadingIcon = {
                                 Icon(AppIcons.SystemUpdate, contentDescription = null)
                             },
@@ -1155,6 +1172,7 @@ private fun WelcomeEmptyState(
     currentUser: FirebaseUser?,
     selectedMode: AiMode,
     onSelectMode: (AiMode) -> Unit,
+    onOpenCloudFiles: () -> Unit,
     onOpenPromptToolkit: () -> Unit,
     onOpenAiOptions: () -> Unit,
     onStarterPromptClick: (String) -> Unit,
@@ -1170,7 +1188,12 @@ private fun WelcomeEmptyState(
             StarterPrompt(
                 icon = AppIcons.AutoFixHigh,
                 title = "Generate a picture",
-                prompt = "Generate a picture of a glowing cyberpunk skyline reflected in rain puddles at night"
+                prompt = "Generate a picture of golden twilight lanterns illuminating mountain terraces in Lalibela"
+            ),
+            StarterPrompt(
+                icon = AppIcons.Translate,
+                title = "Ask in አማርኛ / Oromoo / ትግርኛ",
+                prompt = "ሰላም Mini Gemini! ስለ ኢትዮጵያ ቡና ባህል እና ታሪክ በግልጽ አማርኛ አጭር ማብራሪያ ስጠኝ።"
             ),
             StarterPrompt(
                 icon = AppIcons.Code,
@@ -1181,11 +1204,6 @@ private fun WelcomeEmptyState(
                 icon = AppIcons.Psychology,
                 title = "Think through a plan",
                 prompt = "Help me design a 4-week study plan to master Jetpack Compose and system design."
-            ),
-            StarterPrompt(
-                icon = AppIcons.Bolt,
-                title = "Explain simply",
-                prompt = "Explain how large language models stream tokens in plain, intuitive terms."
             )
         )
     }
@@ -1203,12 +1221,12 @@ private fun WelcomeEmptyState(
     ) {
         Box(
             modifier = Modifier
-                .size((76f * spacingFactor.coerceIn(0.82f, 1.25f)).dp)
+                .size((80f * spacingFactor.coerceIn(0.82f, 1.25f)).dp)
                 .clip(RoundedCornerShape(22.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             Image(
-                painter = painterResource(id = R.drawable.creative_mini_gemini_logo_1796758608451),
+                painter = painterResource(id = R.drawable.img_mini_gemini_warm_logo_1796764900192),
                 contentDescription = "Mini Gemini welcome illustration",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
@@ -1320,6 +1338,22 @@ private fun WelcomeEmptyState(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
+                    onClick = onOpenCloudFiles,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("welcome_cloud_files_button"),
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Icon(
+                        imageVector = AppIcons.CloudSync,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Cloud", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+
+                OutlinedButton(
                     onClick = onOpenPromptToolkit,
                     modifier = Modifier
                         .weight(1f)
@@ -1329,10 +1363,10 @@ private fun WelcomeEmptyState(
                     Icon(
                         imageVector = AppIcons.Widgets,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Prompts", maxLines = 1)
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Prompts", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 OutlinedButton(
@@ -1345,10 +1379,10 @@ private fun WelcomeEmptyState(
                     Icon(
                         imageVector = AppIcons.Tune,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("AI Options", maxLines = 1)
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Options", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -1359,7 +1393,6 @@ private fun WelcomeEmptyState(
 private fun MessageFeed(
     messages: List<ChatMessage>,
     composerState: ChatComposerState,
-    speakingMessageKey: String?,
     showMessageStats: Boolean,
     onRegenerate: () -> Unit,
     onTransformReply: (String, String) -> Unit,
@@ -1369,6 +1402,8 @@ private fun MessageFeed(
     onShareMessage: (String) -> Unit,
     onSaveImage: (Bitmap) -> Unit,
     onShareImage: (Bitmap) -> Unit,
+    onSaveImageToCloud: (Bitmap) -> Unit,
+    onSaveNoteToCloud: (String) -> Unit,
     onSuggestionClick: (String) -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -1471,7 +1506,8 @@ private fun MessageFeed(
                     modelLabel = message.modelUsed ?: "gemini-4-hydrogen",
                     generatedBitmap = generatedBitmap,
                     isStreaming = false,
-                    isSpeaking = speakingMessageKey == msgKey,
+                    isSpeaking = composerState.speakingMessageKey == msgKey,
+                    isSynthesizingSpeech = composerState.speakingMessageKey == msgKey && composerState.isSynthesizingSpeech,
                     showRegenerate = isLastModelMessage,
                     onCopy = {
                         clipboard.setText(AnnotatedString(message.text))
@@ -1479,8 +1515,10 @@ private fun MessageFeed(
                     },
                     onSpeak = { onSpeakMessage(msgKey, message.text) },
                     onShare = { onShareMessage(message.text) },
+                    onSaveToCloud = { onSaveNoteToCloud(message.text) },
                     onSaveImage = { generatedBitmap?.let(onSaveImage) },
                     onShareImage = { generatedBitmap?.let(onShareImage) },
+                    onSaveImageToCloud = { generatedBitmap?.let(onSaveImageToCloud) },
                     onCopyCode = { onShowMessage(copiedLabel) },
                     onRegenerate = onRegenerate,
                     onTransformReply = { instruction ->
@@ -1505,12 +1543,15 @@ private fun MessageFeed(
                         generatedBitmap = null,
                         isStreaming = true,
                         isSpeaking = false,
+                        isSynthesizingSpeech = false,
                         showRegenerate = false,
                         onCopy = {},
                         onSpeak = {},
                         onShare = {},
+                        onSaveToCloud = {},
                         onSaveImage = {},
                         onShareImage = {},
+                        onSaveImageToCloud = {},
                         onCopyCode = {},
                         onRegenerate = {}
                     )
@@ -1674,12 +1715,15 @@ private fun ModelMessageCard(
     generatedBitmap: Bitmap?,
     isStreaming: Boolean,
     isSpeaking: Boolean,
+    isSynthesizingSpeech: Boolean,
     showRegenerate: Boolean,
     onCopy: () -> Unit,
     onSpeak: () -> Unit,
     onShare: () -> Unit,
+    onSaveToCloud: () -> Unit,
     onSaveImage: () -> Unit,
     onShareImage: () -> Unit,
+    onSaveImageToCloud: () -> Unit,
     onCopyCode: (String) -> Unit,
     onRegenerate: () -> Unit,
     onTransformReply: ((String) -> Unit)? = null
@@ -1732,17 +1776,36 @@ private fun ModelMessageCard(
                             onClick = onSpeak,
                             modifier = Modifier.size(34.dp)
                         ) {
+                            if (isSynthesizingSpeech) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (isSpeaking) AppIcons.StopCircle else AppIcons.VolumeUp,
+                                    contentDescription = stringResource(
+                                        if (isSpeaking) R.string.stop_reading else R.string.read_aloud
+                                    ),
+                                    modifier = Modifier.size(17.dp),
+                                    tint = if (isSpeaking) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onSaveToCloud,
+                            modifier = Modifier.size(34.dp)
+                        ) {
                             Icon(
-                                imageVector = if (isSpeaking) AppIcons.StopCircle else AppIcons.VolumeUp,
-                                contentDescription = stringResource(
-                                    if (isSpeaking) R.string.stop_reading else R.string.read_aloud
-                                ),
-                                modifier = Modifier.size(17.dp),
-                                tint = if (isSpeaking) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                                imageVector = AppIcons.CloudUpload,
+                                contentDescription = stringResource(R.string.save_to_cloud),
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         IconButton(
@@ -1795,7 +1858,9 @@ private fun ModelMessageCard(
                     contentScale = ContentScale.Fit
                 )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(onClick = onSaveImage) {
@@ -1806,6 +1871,15 @@ private fun ModelMessageCard(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(stringResource(R.string.save_image))
+                    }
+                    OutlinedButton(onClick = onSaveImageToCloud) {
+                        Icon(
+                            imageVector = AppIcons.CloudUpload,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.save_to_cloud))
                     }
                     OutlinedButton(onClick = onShareImage) {
                         Icon(
@@ -1833,12 +1907,13 @@ private fun ModelMessageCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val quickActions = listOf(
+                        "አማርኛ" to "Translate and summarize your previous answer clearly in fluent Amharic (አማርኛ).",
+                        "Afaan Oromoo" to "Translate and summarize your previous answer clearly in standard Afaan Oromoo.",
+                        "ትግርኛ" to "Translate and summarize your previous answer clearly in fluent Tigrinya (ትግርኛ).",
                         "Shorter" to "Rewrite your previous answer in half the length, keeping the core facts crisp.",
                         "Deeper" to "Expand on your previous answer with deeper technical detail and concrete examples.",
                         "Bullets" to "Reformat your previous answer as clean, scannable bullet points with bold key terms.",
-                        "ELI12" to "Explain your previous answer simply for a 12-year-old using everyday analogies.",
-                        "Action Steps" to "Turn your previous answer into a numbered step-by-step action checklist.",
-                        "Amharic" to "Translate and summarize your previous answer naturally in Amharic (አማርኛ)."
+                        "Action Steps" to "Turn your previous answer into a numbered step-by-step action checklist."
                     )
                     quickActions.forEach { (label, instruction) ->
                         FilterChip(

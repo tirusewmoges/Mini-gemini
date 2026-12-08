@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.Exclude
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
@@ -135,14 +136,50 @@ enum class OutputLanguage(
     val label: String,
     val instructionHint: String
 ) {
-    AUTO("Match Prompt", "Respond in the same language the user writes in."),
-    ENGLISH("English", "Respond in clear, natural English."),
-    AMHARIC("አማርኛ", "Respond in clear, natural Amharic (አማርኛ), keeping code identifiers in English."),
-    ARABIC("العربية", "Respond in clear, natural Arabic."),
-    FRENCH("Français", "Respond in clear, natural French."),
-    SPANISH("Español", "Respond in clear, natural Spanish."),
-    GERMAN("Deutsch", "Respond in clear, natural German."),
-    HINDI("हिन्दी", "Respond in clear, natural Hindi.");
+    AUTO(
+        label = "Match Prompt",
+        instructionHint = "Respond in the exact same language the user writes or speaks in (including Amharic አማርኛ, Afaan Oromoo, Tigrinya ትግርኛ, Kiswahili, Arabic, English, etc.)."
+    ),
+    AMHARIC(
+        label = "አማርኛ (Amharic)",
+        instructionHint = "Respond in fluent, natural Amharic using Ge'ez script (አማርኛ), keeping code identifiers in English."
+    ),
+    OROMO(
+        label = "Afaan Oromoo",
+        instructionHint = "Respond in fluent, natural Afaan Oromoo using standard Qubee orthography."
+    ),
+    TIGRINYA(
+        label = "ትግርኛ (Tigrinya)",
+        instructionHint = "Respond in fluent, natural Tigrinya using Ge'ez script (ትግርኛ)."
+    ),
+    SWAHILI(
+        label = "Kiswahili",
+        instructionHint = "Respond in clear, natural Kiswahili."
+    ),
+    ENGLISH(
+        label = "English",
+        instructionHint = "Respond in clear, natural English."
+    ),
+    ARABIC(
+        label = "العربية",
+        instructionHint = "Respond in clear, natural Arabic."
+    ),
+    FRENCH(
+        label = "Français",
+        instructionHint = "Respond in clear, natural French."
+    ),
+    SPANISH(
+        label = "Español",
+        instructionHint = "Respond in clear, natural Spanish."
+    ),
+    GERMAN(
+        label = "Deutsch",
+        instructionHint = "Respond in clear, natural German."
+    ),
+    HINDI(
+        label = "हिन्दी",
+        instructionHint = "Respond in clear, natural Hindi."
+    );
 
     companion object {
         fun fromRaw(raw: String?): OutputLanguage =
@@ -165,6 +202,26 @@ enum class SpeechSpeed(
     }
 }
 
+enum class AiVoice(
+    val voiceId: String,
+    val label: String,
+    val toneDesc: String
+) {
+    SULAFAT("Sulafat", "Sulafat", "Warm & natural"),
+    KORE("Kore", "Kore", "Crisp & clear"),
+    AOEDE("Aoede", "Aoede", "Expressive & bright"),
+    PUCK("Puck", "Puck", "Upbeat & friendly"),
+    CHARON("Charon", "Charon", "Deep & calm"),
+    FENRIR("Fenrir", "Fenrir", "Rich & bold"),
+    ZEPHYR("Zephyr", "Zephyr", "Soft & airy"),
+    ACHIRD("Achird", "Achird", "Gentle & steady");
+
+    companion object {
+        fun fromRaw(raw: String?): AiVoice =
+            entries.firstOrNull { it.name == raw || it.voiceId == raw } ?: SULAFAT
+    }
+}
+
 enum class AttachmentKind {
     IMAGE,
     TEXT_DOCUMENT,
@@ -181,11 +238,13 @@ data class AttachedFileData(
     val extractedText: String? = null
 ) {
     val readableSize: String
-        get() = when {
-            sizeBytes < 1024L -> "$sizeBytes B"
-            sizeBytes < 1024L * 1024L -> "${sizeBytes / 1024L} KB"
-            else -> String.format(java.util.Locale.US, "%.1f MB", sizeBytes / (1024.0 * 1024.0))
-        }
+        get() = formatReadableBytes(sizeBytes)
+}
+
+fun formatReadableBytes(bytes: Long): String = when {
+    bytes < 1024L -> "$bytes B"
+    bytes < 1024L * 1024L -> "${bytes / 1024L} KB"
+    else -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
 }
 
 data class GeneratedImageResult(
@@ -193,6 +252,42 @@ data class GeneratedImageResult(
     val caption: String,
     val modelUsed: String
 )
+
+enum class CloudFileKind {
+    TEXT,
+    IMAGE,
+    DOCUMENT;
+
+    companion object {
+        fun fromRaw(raw: String?): CloudFileKind =
+            entries.firstOrNull { it.name == raw } ?: DOCUMENT
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CloudFile(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val name: String = "Untitled file",
+    val mimeType: String = "text/plain",
+    val kind: String = CloudFileKind.TEXT.name,
+    val sizeBytes: Long = 0L,
+    val preview: String = "",
+    val contentText: String? = null,
+    val base64Data: String? = null,
+    val pinned: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    @get:Exclude
+    val readableSize: String
+        get() = formatReadableBytes(sizeBytes)
+
+    @get:Exclude
+    val fileKind: CloudFileKind
+        get() = CloudFileKind.fromRaw(kind)
+}
 
 @Keep
 @IgnoreExtraProperties

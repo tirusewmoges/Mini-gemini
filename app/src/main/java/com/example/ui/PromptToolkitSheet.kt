@@ -43,6 +43,7 @@ import com.example.ui.theme.LocalUiScale
 
 enum class PromptCategory(val label: String) {
     ALL("All"),
+    MULTILINGUAL("Multilingual"),
     CODING("Coding"),
     WRITING("Writing"),
     STUDY("Study"),
@@ -61,6 +62,33 @@ data class PromptTemplateItem(
 )
 
 private val PROMPT_TEMPLATES = listOf(
+    PromptTemplateItem(
+        id = "amharic_helper",
+        category = PromptCategory.MULTILINGUAL,
+        title = "አማርኛ ጽሑፍና እገዛ (Amharic)",
+        subtitle = "Write, translate, or summarize clearly in fluent Amharic",
+        prompt = "በግልጽ እና በተፈጥሮ አማርኛ (አማርኛ ፊደል) የዚህን ርዕስ ማብራሪያ ወይም ጽሑፍ አዘጋጅልኝ፡\n\n",
+        recommendedMode = AiMode.CHAT,
+        icon = AppIcons.Translate
+    ),
+    PromptTemplateItem(
+        id = "oromo_helper",
+        category = PromptCategory.MULTILINGUAL,
+        title = "Afaan Oromoo Assistant",
+        subtitle = "Explain, write, or translate cleanly in standard Afaan Oromoo",
+        prompt = "Afaan Oromoo sirrii fi ifa ta'een waa'ee dhimma kanaa naaf ibsi yookaan barreessi:\n\n",
+        recommendedMode = AiMode.CHAT,
+        icon = AppIcons.Translate
+    ),
+    PromptTemplateItem(
+        id = "tigrinya_helper",
+        category = PromptCategory.MULTILINGUAL,
+        title = "ትግርኛ (Tigrinya Guide)",
+        subtitle = "Natural Tigrinya explanation, writing, and translation",
+        prompt = "ብንጹርን ባህርያውን ትግርኛ ነዚ ዛዕባ ኣብርሃለይ ወይ ተርጉመለይ፡\n\n",
+        recommendedMode = AiMode.CHAT,
+        icon = AppIcons.Translate
+    ),
     PromptTemplateItem(
         id = "code_review",
         category = PromptCategory.CODING,
@@ -84,7 +112,7 @@ private val PROMPT_TEMPLATES = listOf(
         category = PromptCategory.IMAGE,
         title = "Cinematic concept art",
         subtitle = "High-detail lighting, mood, and composition",
-        prompt = "Generate a detailed cinematic illustration of a cozy treehouse library glowing under northern lights, ultra crisp digital art",
+        prompt = "Generate a detailed cinematic illustration of warm golden lanterns glowing over Ethiopian highlands at sunset, ultra crisp digital art",
         recommendedMode = AiMode.IMAGE,
         icon = AppIcons.AutoFixHigh
     ),
@@ -93,7 +121,7 @@ private val PROMPT_TEMPLATES = listOf(
         category = PromptCategory.IMAGE,
         title = "Minimalist emblem or icon",
         subtitle = "Crisp vector-style studio mark",
-        prompt = "Create a minimalist modern geometric emblem logo on a clean dark slate background featuring: ",
+        prompt = "Create a minimalist modern geometric emblem logo on a warm dark terracotta background featuring: ",
         recommendedMode = AiMode.IMAGE,
         icon = AppIcons.Brush
     ),

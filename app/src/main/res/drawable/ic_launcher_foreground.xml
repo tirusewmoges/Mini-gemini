@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/creative_mini_gemini_logo_1796758608451"
+        android:drawable="@drawable/img_mini_gemini_warm_logo_1796764900192"
         android:gravity="center" />
 </layer-list>

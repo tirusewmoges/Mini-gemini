@@ -96,6 +96,71 @@
         "hasImage",
         "createdAt"
       ]
+    },
+    "CloudFile": {
+      "title": "CloudFile",
+      "description": "A user-owned file (image, document, code, or note) synced to Firestore cloud storage.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase user UID who owns the cloud file."
+        },
+        "name": {
+          "type": "string",
+          "description": "Display filename (1-120 chars)."
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "MIME type (1-120 chars)."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["TEXT", "IMAGE", "DOCUMENT"],
+          "description": "Cloud file category."
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "description": "File byte size."
+        },
+        "preview": {
+          "type": "string",
+          "description": "Short summary or snippet (0-300 chars)."
+        },
+        "contentText": {
+          "type": "string",
+          "description": "Optional UTF-8 text payload for text/code/markdown files."
+        },
+        "base64Data": {
+          "type": "string",
+          "description": "Optional base64 payload for synced images and compact documents."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the file is pinned to the top of Cloud Files."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "mimeType",
+        "kind",
+        "sizeBytes",
+        "preview",
+        "pinned",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -110,6 +175,12 @@
         "$ref": "#/entities/ChatMessage"
       },
       "description": "Messages belonging to a user's conversation."
+    },
+    "/users/{userId}/files/{fileId}": {
+      "schema": {
+        "$ref": "#/entities/CloudFile"
+      },
+      "description": "Per-user cloud file library synced with Mini Gemini."
     }
   }
 }

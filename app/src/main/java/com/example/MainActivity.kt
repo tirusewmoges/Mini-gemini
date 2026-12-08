@@ -30,6 +30,7 @@ import com.example.auth.signOut
 import com.example.data.AppSettings
 import com.example.data.AppSettingsRepository
 import com.example.data.ChatRepository
+import com.example.data.CloudFileRepository
 import com.example.data.GeminiAiService
 import com.example.data.ThemePreference
 import com.example.ui.ChatScreen
@@ -106,6 +107,7 @@ fun AppNavigation(
                         ChatViewModel(
                             appContext = app.applicationContext,
                             repository = ChatRepository(app.applicationContext),
+                            cloudFileRepository = CloudFileRepository(app.applicationContext),
                             aiService = GeminiAiService(),
                             settingsRepository = settingsRepository,
                             currentUserId = user.uid
@@ -116,6 +118,7 @@ fun AppNavigation(
 
             var showSettings by rememberSaveable { mutableStateOf(false) }
             val settings by viewModel.settingsState.collectAsStateWithLifecycle()
+            val composerState by viewModel.composerState.collectAsStateWithLifecycle()
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
 
@@ -123,6 +126,7 @@ fun AppNavigation(
                 SettingsScreen(
                     settings = settings,
                     currentUser = user,
+                    isSpeakingPreview = composerState.speakingMessageKey == "voice_preview",
                     onBack = { showSettings = false },
                     onSelectTheme = viewModel::setTheme,
                     onSelectUiScale = viewModel::setUiScale,
@@ -133,6 +137,9 @@ fun AppNavigation(
                     onSelectMemoryDepth = viewModel::setMemoryDepth,
                     onSelectImageStyle = viewModel::setImageStyle,
                     onSelectOutputLanguage = viewModel::setOutputLanguage,
+                    onSelectAiVoice = viewModel::setAiVoice,
+                    onPreviewAiVoice = viewModel::previewAiVoice,
+                    onStopSpeaking = viewModel::stopSpeakingAi,
                     onSelectSpeechSpeed = viewModel::setSpeechSpeed,
                     onSelectResponseLength = viewModel::setResponseLength,
                     onSaveCustomInstructions = viewModel::setCustomInstructions,
@@ -144,6 +151,7 @@ fun AppNavigation(
                         showSettings = false
                     },
                     onSignOut = {
+                        viewModel.stopSpeakingAi()
                         showSettings = false
                         signOut(credentialManager = CredentialManager.create(context), scope = scope)
                     }

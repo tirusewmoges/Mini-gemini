@@ -7,13 +7,18 @@ import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.ImagePart
+import com.google.firebase.ai.type.InlineDataPart
+import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.SpeechConfig
+import com.google.firebase.ai.type.SpeechMetadata
 import com.google.firebase.ai.type.TextPart
 import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.Voice
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
@@ -30,9 +35,13 @@ private const val TAG = "GeminiAiService"
 private const val PRIMARY_MODEL = "gemini-4-hydrogen"
 private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
 private const val IMAGE_GEN_MODEL = "gemini-nano-banana-2.1"
+private const val TTS_PRIMARY_MODEL = "gemini-3.8-flash-tts"
+private const val TTS_SECONDARY_MODEL = "gemini-3.8-flash-lite-tts"
+private const val TTS_TERTIARY_MODEL = "gemini-3.1-flash-tts-preview"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
 private const val IMAGE_GEN_TIMEOUT_MS = 60_000L
+private const val TTS_TIMEOUT_MS = 35_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -69,7 +78,7 @@ class GeminiAiService {
     ): Content {
         val base = when (mode) {
             AiMode.CHAT ->
-                "You are Mini Gemini, a sharp, highly capable multimodal AI assistant supporting picture creation (Nano Banana 2.1), file & PDF analysis, and voice understanding. Be accurate, clear, and practical."
+                "You are Mini Gemini, a sharp, warm, highly capable multimodal AI assistant supporting picture creation (Nano Banana 2.1), cloud file & PDF analysis, voice understanding, and fluent East African & global languages (including Amharic አማርኛ, Afaan Oromoo, Tigrinya ትግርኛ, Kiswahili, Arabic, and English). Be accurate, clear, and practical."
             AiMode.REASON ->
                 "You are Mini Gemini in Deep Think mode. Analyze problems rigorously step by step, verify edge cases, math, and logic before answering, and present clean, high-signal solutions."
             AiMode.FAST ->
@@ -355,7 +364,11 @@ class GeminiAiService {
     suspend fun transcribeVoiceAudio(audioBytes: ByteArray): String {
         val prompt = content("user") {
             inlineData(audioBytes, "audio/mp4")
-            text("Transcribe the spoken audio accurately into plain text. Return only the transcription words with normal punctuation and no extra commentary.")
+            text(
+                "Transcribe the spoken audio accurately into plain text in the original spoken language " +
+                    "(such as Amharic አማርኛ, Afaan Oromoo, Tigrinya ትግርኛ, Kiswahili, Arabic, or English). " +
+                    "Return only the transcription words with normal punctuation and no extra commentary."
+            )
         }
         return runWithFallback(
             defaultChatFallback,
@@ -365,6 +378,78 @@ class GeminiAiService {
             val response = model.generateContent(prompt)
             response.text.orEmpty().trim()
         }
+    }
+
+    @OptIn(PublicPreviewAPI::class)
+    private fun buildTtsModel(modelName: String, voice: AiVoice): GenerativeModel =
+        Firebase.ai.generativeModel(
+            modelName = modelName,
+            generationConfig = generationConfig {
+                responseModalities = listOf(ResponseModality.AUDIO)
+                speechConfig = SpeechConfig(Voice(voice.voiceId))
+            }
+        )
+
+    fun prepareSpeakableText(raw: String): String {
+        val cleaned = raw
+            .replace(Regex("```[\\s\\S]*?```"), " ")
+            .replace(Regex("`([^`]+)`"), "$1")
+            .replace(Regex("!\\[[^\\]]*]\\([^)]*\\)"), "")
+            .replace(Regex("\\[([^\\]]+)]\\([^)]*\\)"), "$1")
+            .replace(Regex("https?://\\S+"), "")
+            .replace(Regex("^#{1,6}\\s*", RegexOption.MULTILINE), "")
+            .replace(Regex("[*_~>]"), "")
+            .replace(Regex("\\n{2,}"), ". ")
+            .replace('\n', ' ')
+            .replace(Regex("\\s{2,}"), " ")
+            .trim()
+        return cleaned.take(3_600)
+    }
+
+    @OptIn(PublicPreviewAPI::class)
+    fun streamSpeechAudio(text: String, voice: AiVoice): Flow<ByteArray> = flow {
+        val speakable = prepareSpeakableText(text)
+        require(speakable.isNotEmpty()) { "Nothing speakable in this message." }
+
+        val ttsContent = content("user") {
+            text(
+                speakable,
+                SpeechMetadata(
+                    "Mini Gemini",
+                    "Warm, studio-quality natural AI assistant voice. Speak Amharic (Ge'ez script), Afaan Oromoo, Tigrinya, Swahili, Arabic, and English clearly with natural cadence."
+                )
+            )
+        }
+
+        val candidates = listOf(TTS_PRIMARY_MODEL, TTS_SECONDARY_MODEL, TTS_TERTIARY_MODEL)
+        var lastError: Throwable? = null
+
+        for (modelName in candidates) {
+            var emittedAny = false
+            try {
+                val ttsModel = buildTtsModel(modelName, voice)
+                withTimeout(TTS_TIMEOUT_MS) {
+                    ttsModel.generateContentStream(ttsContent).collect { chunk ->
+                        val parts = chunk.candidates.firstOrNull()?.content?.parts.orEmpty()
+                        for (part in parts) {
+                            if (part is InlineDataPart && part.inlineData.isNotEmpty()) {
+                                emittedAny = true
+                                emit(part.inlineData)
+                            }
+                        }
+                    }
+                }
+                if (emittedAny) return@flow
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (emittedAny) throw e
+                lastError = e
+                Log.w(TAG, "TTS model $modelName failed before emitting audio: ${e.message}")
+            }
+        }
+
+        throw (lastError ?: IllegalStateException("AI speech synthesis returned no audio."))
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {

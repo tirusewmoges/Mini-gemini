@@ -161,8 +161,8 @@ fun AuthScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Image(
-                    painter = painterResource(id = R.drawable.creative_mini_gemini_logo_1796758608451),
-                    contentDescription = "Mini Gemini prism emblem",
+                    painter = painterResource(id = R.drawable.img_mini_gemini_warm_logo_1796764900192),
+                    contentDescription = "Mini Gemini warm emblem",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )

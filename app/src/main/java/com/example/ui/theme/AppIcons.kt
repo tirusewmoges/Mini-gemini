@@ -1149,6 +1149,44 @@ object AppIcons {
         }
     }
 
+    val CloudUpload: ImageVector by lazy {
+        vector("CloudUpload") {
+            moveTo(19.35f, 10.04f)
+            curveTo(18.67f, 6.59f, 15.64f, 4f, 12f, 4f)
+            curveTo(9.11f, 4f, 6.6f, 5.64f, 5.35f, 8.04f)
+            curveTo(2.34f, 8.36f, 0f, 10.91f, 0f, 14f)
+            curveTo(0f, 17.31f, 2.69f, 20f, 6f, 20f)
+            horizontalLineTo(19f)
+            curveTo(21.76f, 20f, 24f, 17.76f, 24f, 15f)
+            curveTo(24f, 12.36f, 21.95f, 10.22f, 19.35f, 10.04f)
+            close()
+            moveTo(14f, 13f)
+            verticalLineTo(17f)
+            horizontalLineTo(10f)
+            verticalLineTo(13f)
+            horizontalLineTo(7f)
+            lineTo(12f, 8f)
+            lineTo(17f, 13f)
+            close()
+        }
+    }
+
+    val Folder: ImageVector by lazy {
+        vector("Folder") {
+            moveTo(10f, 4f)
+            horizontalLineTo(4f)
+            curveTo(2.9f, 4f, 2.01f, 4.9f, 2.01f, 6f)
+            lineTo(2f, 18f)
+            curveTo(2f, 19.1f, 2.9f, 20f, 4f, 20f)
+            horizontalLineTo(20f)
+            curveTo(21.1f, 20f, 22f, 19.1f, 22f, 18f)
+            verticalLineTo(8f)
+            curveTo(22f, 6.9f, 21.1f, 6f, 20f, 6f)
+            horizontalLineTo(12f)
+            close()
+        }
+    }
+
     private fun vector(
         name: String,
         block: PathBuilder.() -> Unit

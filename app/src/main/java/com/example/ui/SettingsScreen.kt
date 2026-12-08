@@ -62,6 +62,7 @@ import com.example.R
 import com.example.data.AccentStyle
 import com.example.data.AiMode
 import com.example.data.AiPersona
+import com.example.data.AiVoice
 import com.example.data.AppSettings
 import com.example.data.CreativityLevel
 import com.example.data.ImageStyle
@@ -80,6 +81,7 @@ import com.google.firebase.auth.FirebaseUser
 fun SettingsScreen(
     settings: AppSettings,
     currentUser: FirebaseUser?,
+    isSpeakingPreview: Boolean,
     onBack: () -> Unit,
     onSelectTheme: (ThemePreference) -> Unit,
     onSelectUiScale: (UiScale) -> Unit,
@@ -90,6 +92,9 @@ fun SettingsScreen(
     onSelectMemoryDepth: (MemoryDepth) -> Unit,
     onSelectImageStyle: (ImageStyle) -> Unit,
     onSelectOutputLanguage: (OutputLanguage) -> Unit,
+    onSelectAiVoice: (AiVoice) -> Unit,
+    onPreviewAiVoice: (AiVoice) -> Unit,
+    onStopSpeaking: () -> Unit,
     onSelectSpeechSpeed: (SpeechSpeed) -> Unit,
     onSelectResponseLength: (ResponseLength) -> Unit,
     onSaveCustomInstructions: (String) -> Unit,
@@ -565,8 +570,58 @@ fun SettingsScreen(
 
             SettingsSectionCard(
                 icon = AppIcons.RecordVoiceOver,
-                title = "Voice & Playback"
+                title = "Gemini Studio Voice & Speech"
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Natural AI Studio Voice",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Real neural AI speech across 132 languages incl. አማርኛ, Oromoo & ትግርኛ",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (isSpeakingPreview) onStopSpeaking() else onPreviewAiVoice(settings.aiVoice)
+                        },
+                        modifier = Modifier.testTag("settings_preview_voice_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isSpeakingPreview) AppIcons.StopCircle else AppIcons.VolumeUp,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isSpeakingPreview) "Stop" else "Test")
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AiVoice.entries.forEach { voice ->
+                        FilterChip(
+                            selected = settings.aiVoice == voice,
+                            onClick = { onSelectAiVoice(voice) },
+                            modifier = Modifier.testTag("settings_voice_${voice.name.lowercase()}"),
+                            label = { Text("${voice.label} • ${voice.toneDesc}") }
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
                 Text(
                     text = "Voice read-aloud speed",
                     style = MaterialTheme.typography.titleSmall,
@@ -589,7 +644,7 @@ fun SettingsScreen(
 
                 SettingsSwitchRow(
                     title = "Auto-speak Gemini replies",
-                    subtitle = "Read completed responses aloud using Android Text-to-Speech",
+                    subtitle = "Automatically read completed replies aloud using Gemini Studio AI Voice",
                     checked = settings.autoSpeakReplies,
                     onCheckedChange = onToggleAutoSpeakReplies
                 )
@@ -597,7 +652,7 @@ fun SettingsScreen(
 
             SettingsSectionCard(
                 icon = AppIcons.SystemUpdate,
-                title = "App Updates (GitHub APK)"
+                title = "In-App Updates"
             ) {
                 AppUpdaterPanel()
             }

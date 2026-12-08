@@ -1,10 +1,10 @@
 package com.example.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,7 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,7 +38,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -47,15 +45,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.auth.AppCheckDiagnostics
-import com.example.auth.AppCheckMode
-import com.example.auth.getAppCheckMode
+import com.example.auth.getAppCheckConsoleUrl
 import com.example.auth.getFirebaseProjectId
 import com.example.auth.getOrCreateDebugUuid
 import com.example.auth.refreshAndVerifyAppCheck
 import com.example.auth.regenerateDebugUuid
-import com.example.auth.resetRecaptchaClient
 import com.example.auth.saveCustomDebugToken
-import com.example.auth.setAppCheckMode
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalUiScale
@@ -94,12 +89,12 @@ fun AppCheckControlSheet(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "App Check & Debug UUID",
+                        text = "App Check & Debug Key UUID",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Switch between Auto reCAPTCHA, Manual reCAPTCHA, or Debug UUID.",
+                        text = "reCAPTCHA is permanently removed. Verified via Debug UUID / Play Integrity.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -109,9 +104,7 @@ fun AppCheckControlSheet(
                 }
             }
 
-            AppCheckControlPanel(
-                onVerifiedReady = onRetryReady
-            )
+            AppCheckControlPanel(onVerifiedReady = onRetryReady)
         }
     }
 }
@@ -124,20 +117,12 @@ fun AppCheckControlPanel(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    val uiScale = LocalUiScale.current
-    val spacing = uiScale.spacingFactor
+    val spacing = LocalUiScale.current.spacingFactor
 
-    var selectedMode by remember { mutableStateOf(getAppCheckMode(context)) }
     var currentUuid by remember { mutableStateOf(getOrCreateDebugUuid(context)) }
     var customUuidDraft by remember { mutableStateOf("") }
     var statusText by remember {
-        mutableStateOf(
-            if (AppCheckDiagnostics.isRateLimited()) {
-                "reCAPTCHA cooldown (${AppCheckDiagnostics.remainingCooldownSeconds()}s left). Switch to Debug UUID to bypass."
-            } else {
-                "Active: ${AppCheckDiagnostics.activeProvider}"
-            }
-        )
+        mutableStateOf("Active provider: ${AppCheckDiagnostics.activeProvider} (Zero reCAPTCHA)")
     }
     var isVerifying by remember { mutableStateOf(false) }
     var copiedFeedback by remember { mutableStateOf(false) }
@@ -168,79 +153,6 @@ fun AppCheckControlPanel(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-            }
-        }
-
-        Text(
-            text = "Verification Mode",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AppCheckMode.entries.forEach { mode ->
-                val isSelected = selectedMode == mode
-                val modeTag = when (mode) {
-                    AppCheckMode.AUTO_RECAPTCHA -> "appcheck_mode_auto"
-                    AppCheckMode.MANUAL_RECAPTCHA -> "appcheck_mode_manual"
-                    AppCheckMode.DEBUG_UUID -> "appcheck_mode_debug"
-                }
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable {
-                            selectedMode = mode
-                            setAppCheckMode(context, mode)
-                            statusText = "Switched to ${mode.label} (${AppCheckDiagnostics.activeProvider})"
-                            copiedFeedback = false
-                        }
-                        .testTag(modeTag),
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                    },
-                    border = BorderStroke(
-                        width = if (isSelected) 1.5.dp else 1.dp,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)
-                        }
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.padding((12f * spacing).dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isSelected) Icons.Rounded.Check else AppIcons.VerifiedUser,
-                            contentDescription = null,
-                            tint = if (isSelected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = mode.label,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = mode.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -292,19 +204,7 @@ fun AppCheckControlPanel(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Force Verify")
-            }
-
-            if (selectedMode != AppCheckMode.DEBUG_UUID) {
-                TextButton(
-                    onClick = {
-                        resetRecaptchaClient(context)
-                        statusText = "reCAPTCHA client & cooldown reset."
-                    },
-                    modifier = Modifier.testTag("reset_recaptcha_button")
-                ) {
-                    Text("Reset reCAPTCHA")
-                }
+                Text("Verify Fresh")
             }
         }
 
@@ -385,21 +285,35 @@ fun AppCheckControlPanel(
         ) {
             Column(
                 modifier = Modifier.padding((12f * spacing).dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "How to register your Debug Key UUID (stops Too Many Attempts forever):",
+                    text = "Register once for permanent instant access:",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = "1. Tap \"Copy UUID\" above.\n" +
-                        "2. Open Firebase Console → Project \"$projectId\" → App Check → Apps → Mini Gemini → (⋮) Manage debug tokens → Add debug token.\n" +
-                        "3. Paste the UUID, save it, then switch Mode above to \"Debug UUID\" and tap \"Verify Cached\".",
+                        "2. Open Firebase App Check Console for \"$projectId\" → Apps → Mini Gemini → (⋮) Manage debug tokens → Add debug token.\n" +
+                        "3. Paste the UUID, save it, then tap \"Verify Fresh\".",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(getAppCheckConsoleUrl(context)))
+                            )
+                        }.onFailure {
+                            statusText = "No browser app found to open Firebase Console."
+                        }
+                    },
+                    modifier = Modifier.testTag("open_firebase_appcheck_console_button")
+                ) {
+                    Text("Open Firebase App Check Console")
+                }
             }
         }
 
@@ -409,7 +323,7 @@ fun AppCheckControlPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("custom_debug_uuid_input"),
-            placeholder = { Text("Or paste an existing Debug UUID here…") },
+            placeholder = { Text("Or paste an already-registered Debug UUID here…") },
             singleLine = true,
             shape = RoundedCornerShape(12.dp)
         )
@@ -419,19 +333,17 @@ fun AppCheckControlPanel(
             horizontalArrangement = Arrangement.End
         ) {
             FilterChip(
-                selected = selectedMode == AppCheckMode.DEBUG_UUID,
+                selected = customUuidDraft.isNotBlank(),
                 onClick = {
                     val tokenToApply = customUuidDraft.trim().ifEmpty { currentUuid }
                     saveCustomDebugToken(context, tokenToApply)
                     currentUuid = tokenToApply
                     customUuidDraft = ""
-                    selectedMode = AppCheckMode.DEBUG_UUID
-                    statusText = "Debug UUID active. Tap Verify Cached after adding it in Firebase Console."
+                    statusText = "Saved Debug UUID. Tap Verify Fresh to confirm."
                 },
                 label = {
                     Text(
-                        if (customUuidDraft.isNotBlank()) "Save & Enable Debug UUID"
-                        else "Enable Debug UUID Mode"
+                        if (customUuidDraft.isNotBlank()) "Save Custom UUID" else "Re-apply Active UUID"
                     )
                 },
                 modifier = Modifier.testTag("apply_debug_uuid_button")

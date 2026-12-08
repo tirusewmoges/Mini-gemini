@@ -22,11 +22,11 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 
-const val DEFAULT_APK_UPDATE_URL =
+// Internal update endpoint; intentionally kept hidden from the user interface.
+private const val INTERNAL_APK_UPDATE_URL =
     "https://raw.githubusercontent.com/tirusewmoges/Mini-gemini/main/apk/mini-gemini-debug.apk"
 
 private const val UPDATER_PREFS = "mini_gemini_updater_prefs"
-private const val KEY_UPDATE_URL = "apk_update_url"
 private const val KEY_REMOTE_ETAG = "last_remote_etag"
 private const val KEY_DOWNLOADED_ETAG = "downloaded_etag"
 private const val KEY_LAST_CHECK_MS = "last_check_ms"
@@ -35,7 +35,6 @@ private const val APK_FILE_NAME = "mini-gemini-debug.apk"
 private const val BUFFER_SIZE = 16 * 1024
 
 data class RemoteApkInfo(
-    val url: String,
     val remoteSizeBytes: Long,
     val remoteEtag: String?,
     val lastModified: String?,
@@ -63,21 +62,6 @@ sealed interface ApkDownloadEvent {
 
 object AppUpdater {
 
-    fun getSavedUpdateUrl(context: Context): String {
-        val prefs = context.getSharedPreferences(UPDATER_PREFS, Context.MODE_PRIVATE)
-        val saved = prefs.getString(KEY_UPDATE_URL, null)?.trim()
-        return if (!saved.isNullOrEmpty() && saved.startsWith("https://")) saved else DEFAULT_APK_UPDATE_URL
-    }
-
-    fun saveUpdateUrl(context: Context, url: String): String {
-        val clean = url.trim().ifEmpty { DEFAULT_APK_UPDATE_URL }
-        context.getSharedPreferences(UPDATER_PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_UPDATE_URL, clean)
-            .apply()
-        return clean
-    }
-
     fun getLastCheckedTimestamp(context: Context): Long {
         return context.getSharedPreferences(UPDATER_PREFS, Context.MODE_PRIVATE)
             .getLong(KEY_LAST_CHECK_MS, 0L)
@@ -102,21 +86,13 @@ object AppUpdater {
             .apply()
     }
 
-    suspend fun checkRemoteApkInfo(
-        context: Context,
-        apkUrl: String = getSavedUpdateUrl(context)
-    ): Result<RemoteApkInfo> = withContext(Dispatchers.IO) {
+    suspend fun checkRemoteApkInfo(context: Context): Result<RemoteApkInfo> = withContext(Dispatchers.IO) {
         runCatching {
-            val cleanUrl = apkUrl.trim().ifEmpty { DEFAULT_APK_UPDATE_URL }
-            require(cleanUrl.startsWith("https://")) {
-                "Update URL must start with https://"
-            }
-
             var contentLength = -1L
             var etag: String? = null
             var lastModified: String? = null
 
-            val headConn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
+            val headConn = (URL(INTERNAL_APK_UPDATE_URL).openConnection() as HttpURLConnection).apply {
                 requestMethod = "HEAD"
                 instanceFollowRedirects = true
                 connectTimeout = 15_000
@@ -132,8 +108,7 @@ object AppUpdater {
                     lastModified = headConn.getHeaderField("Last-Modified")
                 } else {
                     headConn.disconnect()
-                    // Fallback GET with Range header if server doesn't allow HEAD cleanly
-                    val probeConn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
+                    val probeConn = (URL(INTERNAL_APK_UPDATE_URL).openConnection() as HttpURLConnection).apply {
                         requestMethod = "GET"
                         instanceFollowRedirects = true
                         connectTimeout = 15_000
@@ -144,7 +119,7 @@ object AppUpdater {
                     try {
                         val probeCode = probeConn.responseCode
                         if (probeCode !in 200..299 && probeCode != 206) {
-                            throw IllegalStateException("GitHub returned HTTP $probeCode while checking update.")
+                            throw IllegalStateException("Update server returned HTTP $probeCode.")
                         }
                         val contentRange = probeConn.getHeaderField("Content-Range")
                         contentLength = contentRange
@@ -182,7 +157,6 @@ object AppUpdater {
                 )
 
             RemoteApkInfo(
-                url = cleanUrl,
                 remoteSizeBytes = contentLength,
                 remoteEtag = etag,
                 lastModified = lastModified,
@@ -196,21 +170,13 @@ object AppUpdater {
         }
     }
 
-    fun downloadApk(
-        context: Context,
-        apkUrl: String = getSavedUpdateUrl(context)
-    ): Flow<ApkDownloadEvent> = flow {
-        val cleanUrl = apkUrl.trim().ifEmpty { DEFAULT_APK_UPDATE_URL }
-        require(cleanUrl.startsWith("https://")) {
-            "Update URL must start with https://"
-        }
-
+    fun downloadApk(context: Context): Flow<ApkDownloadEvent> = flow {
         val dir = getUpdateDirectory(context)
         val partFile = File(dir, "$APK_FILE_NAME.part")
         val targetFile = File(dir, APK_FILE_NAME)
         if (partFile.exists()) partFile.delete()
 
-        val conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
+        val conn = (URL(INTERNAL_APK_UPDATE_URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             instanceFollowRedirects = true
             connectTimeout = 20_000

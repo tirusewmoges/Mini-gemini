@@ -238,3 +238,95 @@ test("Schema validation rejects ghost fields, invalid enums, future timestamps, 
     })
   );
 });
+
+test("Owner can manage Cloud Files while unauthenticated, cross-user, and malformed writes fail", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const past = new Date(Date.now() - 5000);
+
+  // Unauthenticated access denied
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/files`).get());
+  await assertFails(
+    unauthDb.collection(`users/${ALICE_UID}/files`).doc("note_1").set({
+      userId: ALICE_UID,
+      name: "note.md",
+      mimeType: "text/markdown",
+      kind: "TEXT",
+      sizeBytes: 12,
+      preview: "Hello world",
+      contentText: "Hello world",
+      pinned: false,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Owner create & list
+  const fileRef = aliceDb.collection(`users/${ALICE_UID}/files`).doc("note_1");
+  await assertSucceeds(
+    fileRef.set({
+      userId: ALICE_UID,
+      name: "amharic_notes.md",
+      mimeType: "text/markdown",
+      kind: "TEXT",
+      sizeBytes: 42,
+      preview: "ሰላም! የኔ ዳመና ፋይል",
+      contentText: "ሰላም! የኔ ዳመና ፋይል",
+      pinned: false,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/files`).get());
+
+  // Partial rename + pin update succeeds
+  await assertSucceeds(
+    fileRef.update({
+      name: "pinned_amharic_notes.md",
+      pinned: true,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Cross-user read/update/delete denied
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/files`).get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/files`).doc("note_1").get());
+  await assertFails(
+    bobDb.collection(`users/${ALICE_UID}/files`).doc("note_1").update({ name: "stolen.md" })
+  );
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/files`).doc("note_1").delete());
+
+  // Invalid kind or ghost id field rejected
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/files`).doc("bad_kind").set({
+      userId: ALICE_UID,
+      name: "bad.bin",
+      mimeType: "application/octet-stream",
+      kind: "EXECUTABLE",
+      sizeBytes: 10,
+      preview: "bad",
+      pinned: false,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/files`).doc("ghost_id").set({
+      id: "ghost_id",
+      userId: ALICE_UID,
+      name: "good.txt",
+      mimeType: "text/plain",
+      kind: "TEXT",
+      sizeBytes: 10,
+      preview: "ok",
+      pinned: false,
+      createdAt: past,
+      updatedAt: past,
+    })
+  );
+
+  // Owner delete succeeds
+  await assertSucceeds(fileRef.delete());
+});
+

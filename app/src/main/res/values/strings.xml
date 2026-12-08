@@ -38,4 +38,7 @@
     <string name="display_size_menu">Interface size &amp; style</string>
     <string name="prompt_toolkit">Prompt toolkit</string>
     <string name="export_chat">Export chat</string>
+    <string name="cloud_files">Cloud files</string>
+    <string name="save_to_cloud">Save to Cloud</string>
+    <string name="studio_voice">AI Studio voice</string>
 </resources>

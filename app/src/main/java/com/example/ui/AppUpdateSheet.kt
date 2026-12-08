@@ -1,7 +1,5 @@
 package com.example.ui
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +24,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,10 +49,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.BuildConfig
 import com.example.data.ApkDownloadEvent
 import com.example.data.AppUpdater
-import com.example.data.DEFAULT_APK_UPDATE_URL
 import com.example.data.RemoteApkInfo
 import com.example.ui.theme.AppIcons
-import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalUiScale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -93,12 +88,12 @@ fun AppUpdateSheet(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "In-App APK Updater",
+                        text = "In-App Updater",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Fetch, download, and install Mini Gemini updates directly from GitHub.",
+                        text = "Check, download, and install the latest Mini Gemini build inside the app.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -122,8 +117,6 @@ fun AppUpdaterPanel(
     val lifecycleOwner = LocalLifecycleOwner.current
     val spacing = LocalUiScale.current.spacingFactor
 
-    var urlDraft by remember { mutableStateOf(AppUpdater.getSavedUpdateUrl(context)) }
-    var showUrlEditor by remember { mutableStateOf(false) }
     var isChecking by remember { mutableStateOf(false) }
     var isDownloading by remember { mutableStateOf(false) }
     var downloadJob by remember { mutableStateOf<Job?>(null) }
@@ -140,7 +133,7 @@ fun AppUpdaterPanel(
     var statusText by remember {
         mutableStateOf(
             localArchiveInfo?.let { (_, verName, verCode) ->
-                "Downloaded APK ready (v$verName • build $verCode). Tap Install Update."
+                "Update package ready (v$verName • build $verCode). Tap Install Update."
             } ?: "Installed: v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE}). Tap Check Update."
         )
     }
@@ -173,20 +166,11 @@ fun AppUpdaterPanel(
                 modifier = Modifier.padding((12f * spacing).dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Installed: v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    TextButton(onClick = { showUrlEditor = !showUrlEditor }) {
-                        Text(if (showUrlEditor) "Hide Source" else "Source URL")
-                    }
-                }
+                Text(
+                    text = "Installed: v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
                 Text(
                     text = statusText,
                     style = MaterialTheme.typography.bodySmall,
@@ -196,49 +180,10 @@ fun AppUpdaterPanel(
                     val sizeLabel = AppUpdater.formatBytes(info.remoteSizeBytes)
                     val modifiedLabel = info.lastModified?.let { " • $it" }.orEmpty()
                     Text(
-                        text = "GitHub APK: $sizeLabel$modifiedLabel",
+                        text = "Latest Update Package: $sizeLabel$modifiedLabel",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-            }
-        }
-
-        AnimatedVisibility(visible = showUrlEditor) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = urlDraft,
-                    onValueChange = { urlDraft = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("apk_update_url_input"),
-                    label = { Text("GitHub APK URL") },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                    shape = RoundedCornerShape(12.dp)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(
-                        onClick = {
-                            urlDraft = DEFAULT_APK_UPDATE_URL
-                            AppUpdater.saveUpdateUrl(context, DEFAULT_APK_UPDATE_URL)
-                            statusText = "Reset to default Mini Gemini GitHub APK URL."
-                        }
-                    ) {
-                        Text("Reset Default")
-                    }
-                    Button(
-                        onClick = {
-                            urlDraft = AppUpdater.saveUpdateUrl(context, urlDraft)
-                            showUrlEditor = false
-                            statusText = "Saved update source URL."
-                        }
-                    ) {
-                        Text("Save URL")
-                    }
                 }
             }
         }
@@ -347,22 +292,21 @@ fun AppUpdaterPanel(
                     if (!isChecking && !isDownloading) {
                         errorText = null
                         isChecking = true
-                        statusText = "Checking GitHub for mini-gemini-debug.apk…"
+                        statusText = "Checking update server…"
                         scope.launch {
-                            val activeUrl = AppUpdater.saveUpdateUrl(context, urlDraft)
-                            AppUpdater.checkRemoteApkInfo(context, activeUrl)
+                            AppUpdater.checkRemoteApkInfo(context)
                                 .onSuccess { info ->
                                     remoteInfo = info
                                     localArchiveInfo = AppUpdater.readLocalApkInfo(context)
                                     val sizeStr = AppUpdater.formatBytes(info.remoteSizeBytes)
                                     statusText = if (info.isDownloadedMatchesRemote) {
-                                        "Latest APK ($sizeStr) is already downloaded and ready to install."
+                                        "Latest update ($sizeStr) is downloaded and ready to install."
                                     } else {
-                                        "Update file found on GitHub ($sizeStr). Tap Download APK to fetch it."
+                                        "Update available ($sizeStr). Tap Download APK to fetch it."
                                     }
                                 }
                                 .onFailure { err ->
-                                    errorText = err.localizedMessage ?: "Failed to reach GitHub update file."
+                                    errorText = err.localizedMessage ?: "Failed to check for updates."
                                     statusText = "Update check failed."
                                 }
                             isChecking = false
@@ -391,10 +335,9 @@ fun AppUpdaterPanel(
                         downloadedBytes = 0L
                         totalBytes = 0L
                         progressFraction = 0f
-                        val activeUrl = AppUpdater.saveUpdateUrl(context, urlDraft)
                         downloadJob = scope.launch {
                             try {
-                                AppUpdater.downloadApk(context, activeUrl).collect { event ->
+                                AppUpdater.downloadApk(context).collect { event ->
                                     when (event) {
                                         is ApkDownloadEvent.Progress -> {
                                             downloadedBytes = event.bytesDownloaded
@@ -481,32 +424,17 @@ fun AppUpdaterPanel(
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextButton(
-                onClick = {
-                    val activeUrl = urlDraft.trim().ifEmpty { DEFAULT_APK_UPDATE_URL }
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(activeUrl)))
-                    }.onFailure {
-                        errorText = "No browser app found to open link."
-                    }
-                }
+        if (localArchiveInfo != null) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
             ) {
-                Text("Open GitHub Link")
-            }
-
-            if (localArchiveInfo != null) {
                 TextButton(
                     onClick = {
                         AppUpdater.clearDownloadedApk(context)
                         localArchiveInfo = null
-                        statusText = "Cleared cached APK file."
+                        statusText = "Cleared cached update APK."
                     }
                 ) {
                     Text("Clear Cached APK")

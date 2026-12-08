@@ -46,6 +46,20 @@ service cloud.firestore {
              data.createdAt is timestamp && data.createdAt <= request.time;
     }
 
+    function isValidCloudFile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 120 &&
+             data.kind is string && data.kind in ['TEXT', 'IMAGE', 'DOCUMENT'] &&
+             data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 18874368 &&
+             data.preview is string && data.preview.size() <= 300 &&
+             (!('contentText' in data) || (data.contentText is string && data.contentText.size() <= 400000)) &&
+             (!('base64Data' in data) || (data.base64Data is string && data.base64Data.size() <= 750000)) &&
+             data.pinned is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     match /users/{userId}/conversations/{conversationId} {
       allow get: if isOwner(userId) && isValidId(conversationId);
       allow list: if isOwner(userId);
@@ -91,6 +105,35 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isOwner(userId) && isValidId(conversationId) && isValidId(messageId);
       }
+    }
+
+    match /users/{userId}/files/{fileId} {
+      allow get: if isOwner(userId) && isValidId(fileId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(fileId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'name', 'mimeType', 'kind', 'sizeBytes',
+                         'preview', 'pinned', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'name', 'mimeType', 'kind', 'sizeBytes',
+                         'preview', 'contentText', 'base64Data', 'pinned',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCloudFile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(fileId) &&
+                       isValidCloudFile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'pinned', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(fileId);
     }
   }
 }

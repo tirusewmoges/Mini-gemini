@@ -2,6 +2,54 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
+// Warm Ember Dark Palette (Primary Hero Brand)
+val EmberPrimaryDark = Color(0xFFFFB86C)
+val EmberOnPrimaryDark = Color(0xFF472000)
+val EmberPrimaryContainerDark = Color(0xFF6B3210)
+val EmberOnPrimaryContainerDark = Color(0xFFFFDFC2)
+
+val EmberSecondaryDark = Color(0xFFFF8A65)
+val EmberOnSecondaryDark = Color(0xFF4F1808)
+val EmberSecondaryContainerDark = Color(0xFF702812)
+val EmberOnSecondaryContainerDark = Color(0xFFFFDDD2)
+
+val EmberTertiaryDark = Color(0xFFF6A5C0)
+val EmberOnTertiaryDark = Color(0xFF4E162B)
+val EmberTertiaryContainerDark = Color(0xFF6D2641)
+val EmberOnTertiaryContainerDark = Color(0xFFFFD9E5)
+
+val EmberBackgroundDark = Color(0xFF140D0B)
+val EmberSurfaceDark = Color(0xFF1C1310)
+val EmberSurfaceVariantDark = Color(0xFF2B1C16)
+val EmberSurfaceContainerHighDark = Color(0xFF36241C)
+val EmberOutlineDark = Color(0xFF5A3D31)
+val EmberOnSurfaceDark = Color(0xFFFFF3EC)
+val EmberOnSurfaceVariantDark = Color(0xFFD7BBB0)
+
+// Warm Ember Light Palette
+val EmberPrimaryLight = Color(0xFFB84A14)
+val EmberOnPrimaryLight = Color(0xFFFFFFFF)
+val EmberPrimaryContainerLight = Color(0xFFFFDFCC)
+val EmberOnPrimaryContainerLight = Color(0xFF3D1300)
+
+val EmberSecondaryLight = Color(0xFF9C4B16)
+val EmberOnSecondaryLight = Color(0xFFFFFFFF)
+val EmberSecondaryContainerLight = Color(0xFFFFE5D0)
+val EmberOnSecondaryContainerLight = Color(0xFF381600)
+
+val EmberTertiaryLight = Color(0xFF983A5D)
+val EmberOnTertiaryLight = Color(0xFFFFFFFF)
+val EmberTertiaryContainerLight = Color(0xFFFFD9E4)
+val EmberOnTertiaryContainerLight = Color(0xFF3D061E)
+
+val EmberBackgroundLight = Color(0xFFFFFAF6)
+val EmberSurfaceLight = Color(0xFFFFFFFF)
+val EmberSurfaceVariantLight = Color(0xFFF7ECE3)
+val EmberSurfaceContainerHighLight = Color(0xFFF1E2D6)
+val EmberOutlineLight = Color(0xFFDEC6B6)
+val EmberOnSurfaceLight = Color(0xFF231713)
+val EmberOnSurfaceVariantLight = Color(0xFF6D544A)
+
 // Celestial Ink & Aurora Dark Palette
 val AuroraPrimaryDark = Color(0xFF8FA8FF)
 val AuroraOnPrimaryDark = Color(0xFF0A1B54)

@@ -65,6 +65,7 @@ fun ChatComposerDock(
     composerState: ChatComposerState,
     onPromptChange: (String) -> Unit,
     onSelectMode: (AiMode) -> Unit,
+    onOpenCloudFiles: () -> Unit,
     onOpenPromptToolkit: () -> Unit,
     onOpenAiOptions: () -> Unit,
     onEnhancePrompt: () -> Unit,
@@ -127,6 +128,25 @@ fun ChatComposerDock(
                         }
                     )
                 }
+
+                AssistChip(
+                    onClick = onOpenCloudFiles,
+                    enabled = !composerState.isGenerating,
+                    modifier = Modifier.testTag("cloud_files_chip"),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = AppIcons.CloudSync,
+                            contentDescription = null,
+                            modifier = Modifier.size((15f * spacingFactor.coerceIn(0.88f, 1.2f)).dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = "Cloud Files",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                )
 
                 AssistChip(
                     onClick = onOpenPromptToolkit,
