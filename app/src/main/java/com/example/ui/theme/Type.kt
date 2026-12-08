@@ -105,3 +105,26 @@ val MiniGeminiTypography = Typography(
         lineHeight = 14.sp
     )
 )
+
+private fun TextStyle.scaleBy(factor: Float): TextStyle = copy(
+    fontSize = (fontSize.value * factor).sp,
+    lineHeight = (lineHeight.value * factor).sp
+)
+
+fun scaledTypography(factor: Float): Typography {
+    if (factor == 1f) return MiniGeminiTypography
+    return MiniGeminiTypography.copy(
+        displaySmall = MiniGeminiTypography.displaySmall.scaleBy(factor),
+        headlineMedium = MiniGeminiTypography.headlineMedium.scaleBy(factor),
+        headlineSmall = MiniGeminiTypography.headlineSmall.scaleBy(factor),
+        titleLarge = MiniGeminiTypography.titleLarge.scaleBy(factor),
+        titleMedium = MiniGeminiTypography.titleMedium.scaleBy(factor),
+        titleSmall = MiniGeminiTypography.titleSmall.scaleBy(factor),
+        bodyLarge = MiniGeminiTypography.bodyLarge.scaleBy(factor),
+        bodyMedium = MiniGeminiTypography.bodyMedium.scaleBy(factor),
+        bodySmall = MiniGeminiTypography.bodySmall.scaleBy(factor),
+        labelLarge = MiniGeminiTypography.labelLarge.scaleBy(factor),
+        labelMedium = MiniGeminiTypography.labelMedium.scaleBy(factor),
+        labelSmall = MiniGeminiTypography.labelSmall.scaleBy(factor)
+    )
+}

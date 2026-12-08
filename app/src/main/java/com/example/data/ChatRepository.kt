@@ -13,22 +13,40 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 class ChatRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val dbProvider: () -> FirebaseFirestore,
+    private val authProvider: () -> FirebaseAuth = { Firebase.auth }
 ) {
+    constructor(
+        db: FirebaseFirestore,
+        auth: FirebaseAuth = Firebase.auth
+    ) : this(dbProvider = { db }, authProvider = { auth })
+
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        dbProvider = {
+            val appContext = context.applicationContext
+            FirebaseFirestore.getInstance(
+                appContext.getString(R.string.firestore_database_id)
+            )
+        }
     )
+
+    private val dbLazy = lazy(LazyThreadSafetyMode.SYNCHRONIZED) { dbProvider() }
+    private val authLazy = lazy(LazyThreadSafetyMode.SYNCHRONIZED) { authProvider() }
+    private val auth: FirebaseAuth get() = authLazy.value
+
+    private suspend fun firestore(): FirebaseFirestore = withContext(Dispatchers.IO) {
+        dbLazy.value
+    }
 
     private fun requireUserId(expectedUserId: String? = null): String {
         val uid = auth.currentUser?.uid
@@ -41,6 +59,7 @@ class ChatRepository(
 
     fun observeConversations(userId: String): Flow<List<Conversation>> = flow {
         val uid = requireUserId(userId)
+        val db = firestore()
         val path = "users/$uid/conversations"
         emitAll(
             db.collection("users").document(uid).collection("conversations")
@@ -71,6 +90,7 @@ class ChatRepository(
     fun observeMessages(userId: String, conversationId: String): Flow<List<ChatMessage>> = flow {
         val uid = requireUserId(userId)
         require(conversationId.isNotBlank()) { "Conversation ID cannot be blank." }
+        val db = firestore()
         val path = "users/$uid/conversations/$conversationId/messages"
         emitAll(
             db.collection("users").document(uid)
@@ -106,6 +126,7 @@ class ChatRepository(
         var docPath = "users/$userId/conversations"
         return try {
             val uid = requireUserId(userId)
+            val db = firestore()
             val safeTitle = title.trim().ifBlank { "New Chat" }.take(120)
             val docRef = db.collection("users").document(uid)
                 .collection("conversations").document()
@@ -147,6 +168,7 @@ class ChatRepository(
             require(safeText.isNotEmpty()) { "Message text cannot be empty." }
             require(role == "user" || role == "model") { "Invalid role: $role" }
 
+            val db = firestore()
             val convRef = db.collection("users").document(uid)
                 .collection("conversations").document(conversationId)
             val msgRef = convRef.collection("messages").document()
@@ -194,6 +216,7 @@ class ChatRepository(
         return try {
             val uid = requireUserId(userId)
             require(conversationId.isNotBlank()) { "Conversation ID cannot be blank." }
+            val db = firestore()
             val convRef = db.collection("users").document(uid)
                 .collection("conversations").document(conversationId)
 
@@ -225,6 +248,7 @@ class ChatRepository(
         return try {
             val uid = requireUserId(userId)
             require(conversationId.isNotBlank()) { "Conversation ID cannot be blank." }
+            val db = firestore()
             val convRef = db.collection("users").document(uid)
                 .collection("conversations").document(conversationId)
 
@@ -250,6 +274,7 @@ class ChatRepository(
         val collectionPath = "users/$userId/conversations"
         return try {
             val uid = requireUserId(userId)
+            val db = firestore()
             val convSnapshot = db.collection("users").document(uid)
                 .collection("conversations").get().await()
             for (convDoc in convSnapshot.documents) {

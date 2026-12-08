@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.auth.AppCheckDiagnostics
 import com.example.auth.refreshAndVerifyAppCheck
+import com.example.data.AccentStyle
 import com.example.data.AiMode
 import com.example.data.AppSettings
 import com.example.data.AppSettingsRepository
@@ -21,6 +22,7 @@ import com.example.data.InAppVoiceRecorder
 import com.example.data.MediaStorageHelper
 import com.example.data.ResponseLength
 import com.example.data.ThemePreference
+import com.example.data.UiScale
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -820,6 +822,14 @@ class ChatViewModel(
         viewModelScope.launch { settingsRepository.setTheme(theme) }
     }
 
+    fun setUiScale(scale: UiScale) {
+        viewModelScope.launch { settingsRepository.setUiScale(scale) }
+    }
+
+    fun setAccentStyle(accent: AccentStyle) {
+        viewModelScope.launch { settingsRepository.setAccentStyle(accent) }
+    }
+
     fun setDefaultMode(mode: AiMode) {
         viewModelScope.launch { settingsRepository.setDefaultMode(mode) }
     }
@@ -838,5 +848,24 @@ class ChatViewModel(
 
     fun setAutoSpeakReplies(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setAutoSpeakReplies(enabled) }
+    }
+
+    fun buildConversationExportMarkdown(
+        conversationTitle: String,
+        messages: List<ChatMessage>
+    ): String {
+        val cleanTitle = conversationTitle.ifBlank { "Mini Gemini Conversation" }
+        return buildString {
+            appendLine("# $cleanTitle")
+            appendLine()
+            messages.forEach { msg ->
+                val speaker = if (msg.role == "user") "You" else {
+                    "Mini Gemini (${msg.modelUsed ?: "Gemini"})"
+                }
+                appendLine("### $speaker")
+                appendLine(msg.text.trim())
+                appendLine()
+            }
+        }.trim()
     }
 }

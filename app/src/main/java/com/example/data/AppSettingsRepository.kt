@@ -28,6 +28,33 @@ enum class ThemePreference(val label: String) {
     }
 }
 
+enum class UiScale(
+    val label: String,
+    val textFactor: Float,
+    val spacingFactor: Float
+) {
+    SMALL("Small", 0.85f, 0.78f),
+    NORMAL("Normal", 1.0f, 1.0f),
+    BIG("Big", 1.24f, 1.22f);
+
+    companion object {
+        fun fromRaw(raw: String?): UiScale =
+            entries.firstOrNull { it.name == raw } ?: NORMAL
+    }
+}
+
+enum class AccentStyle(val label: String) {
+    AURORA("Aurora"),
+    EMERALD("Emerald"),
+    CRIMSON("Crimson"),
+    SOLAR("Solar");
+
+    companion object {
+        fun fromRaw(raw: String?): AccentStyle =
+            entries.firstOrNull { it.name == raw } ?: AURORA
+    }
+}
+
 enum class ResponseLength(val label: String, val instructionHint: String) {
     CONCISE("Concise", "Keep answers crisp, brief, and high-signal unless the user asks for depth."),
     BALANCED("Balanced", "Provide clear, well-structured answers with practical detail."),
@@ -41,6 +68,8 @@ enum class ResponseLength(val label: String, val instructionHint: String) {
 
 data class AppSettings(
     val theme: ThemePreference = ThemePreference.SYSTEM,
+    val uiScale: UiScale = UiScale.NORMAL,
+    val accentStyle: AccentStyle = AccentStyle.AURORA,
     val defaultMode: AiMode = AiMode.CHAT,
     val responseLength: ResponseLength = ResponseLength.BALANCED,
     val customInstructions: String = "",
@@ -53,6 +82,8 @@ class AppSettingsRepository(context: Context) {
 
     private object Keys {
         val THEME = stringPreferencesKey("theme_preference")
+        val UI_SCALE = stringPreferencesKey("ui_scale")
+        val ACCENT_STYLE = stringPreferencesKey("accent_style")
         val DEFAULT_MODE = stringPreferencesKey("default_ai_mode")
         val RESPONSE_LENGTH = stringPreferencesKey("response_length")
         val CUSTOM_INSTRUCTIONS = stringPreferencesKey("custom_instructions")
@@ -71,6 +102,8 @@ class AppSettingsRepository(context: Context) {
         .map { prefs ->
             AppSettings(
                 theme = ThemePreference.fromRaw(prefs[Keys.THEME]),
+                uiScale = UiScale.fromRaw(prefs[Keys.UI_SCALE]),
+                accentStyle = AccentStyle.fromRaw(prefs[Keys.ACCENT_STYLE]),
                 defaultMode = AiMode.fromRaw(prefs[Keys.DEFAULT_MODE]),
                 responseLength = ResponseLength.fromRaw(prefs[Keys.RESPONSE_LENGTH]),
                 customInstructions = prefs[Keys.CUSTOM_INSTRUCTIONS].orEmpty(),
@@ -81,6 +114,14 @@ class AppSettingsRepository(context: Context) {
 
     suspend fun setTheme(theme: ThemePreference) {
         appContext.dataStore.edit { it[Keys.THEME] = theme.name }
+    }
+
+    suspend fun setUiScale(scale: UiScale) {
+        appContext.dataStore.edit { it[Keys.UI_SCALE] = scale.name }
+    }
+
+    suspend fun setAccentStyle(accent: AccentStyle) {
+        appContext.dataStore.edit { it[Keys.ACCENT_STYLE] = accent.name }
     }
 
     suspend fun setDefaultMode(mode: AiMode) {

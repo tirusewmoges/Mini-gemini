@@ -2,8 +2,11 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,17 +20,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -53,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -65,10 +64,15 @@ import com.example.auth.hasCustomDebugToken
 import com.example.auth.saveCustomDebugToken
 import com.example.auth.verifyAppCheckTokenStatus
 import kotlinx.coroutines.launch
+import com.example.data.AccentStyle
 import com.example.data.AiMode
 import com.example.data.AppSettings
 import com.example.data.ResponseLength
 import com.example.data.ThemePreference
+import com.example.data.UiScale
+import com.example.ui.theme.AppIcons
+import com.example.ui.theme.LocalUiScale
+import com.example.ui.theme.colorSchemeFor
 import com.google.firebase.auth.FirebaseUser
 
 @Composable
@@ -77,6 +81,8 @@ fun SettingsScreen(
     currentUser: FirebaseUser?,
     onBack: () -> Unit,
     onSelectTheme: (ThemePreference) -> Unit,
+    onSelectUiScale: (UiScale) -> Unit,
+    onSelectAccentStyle: (AccentStyle) -> Unit,
     onSelectDefaultMode: (AiMode) -> Unit,
     onSelectResponseLength: (ResponseLength) -> Unit,
     onSaveCustomInstructions: (String) -> Unit,
@@ -87,6 +93,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
+    val uiScale = LocalUiScale.current
 
     val context = LocalContext.current
     var instructionDraft by remember(settings.customInstructions) {
@@ -145,14 +152,137 @@ fun SettingsScreen(
                 .padding(innerPadding)
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(
+                    horizontal = (16f * uiScale.spacingFactor).dp,
+                    vertical = (14f * uiScale.spacingFactor).dp
+                )
                 .widthIn(max = 680.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy((16f * uiScale.spacingFactor).dp)
         ) {
             SettingsSectionCard(
-                icon = Icons.Rounded.Palette,
-                title = "Appearance"
+                icon = AppIcons.Palette,
+                title = "Appearance & Interface Size"
             ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.FormatSize,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Interface size (Small, Normal, Big)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    UiScale.entries.forEach { option ->
+                        FilterChip(
+                            selected = settings.uiScale == option,
+                            onClick = { onSelectUiScale(option) },
+                            modifier = Modifier.testTag("settings_scale_${option.name.lowercase()}"),
+                            label = { Text(option.label) },
+                            leadingIcon = if (settings.uiScale == option) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            } else null
+                        )
+                    }
+                }
+
+                // Live UI scale preview card
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding((12f * uiScale.spacingFactor).dp),
+                        verticalArrangement = Arrangement.spacedBy((6f * uiScale.spacingFactor).dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = "Preview (${settings.uiScale.label})",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(
+                                        horizontal = (12f * uiScale.spacingFactor).dp,
+                                        vertical = (6f * uiScale.spacingFactor).dp
+                                    )
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Chat text, icons, spacing, and cards resize immediately across Mini Gemini.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                Text(
+                    text = "Accent palette",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                val isDarkPreview = when (settings.theme) {
+                    ThemePreference.SYSTEM -> isSystemInDarkTheme()
+                    ThemePreference.DARK -> true
+                    ThemePreference.LIGHT -> false
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AccentStyle.entries.forEach { accent ->
+                        val previewScheme = remember(isDarkPreview, accent) {
+                            colorSchemeFor(isDarkPreview, accent)
+                        }
+                        FilterChip(
+                            selected = settings.accentStyle == accent,
+                            onClick = { onSelectAccentStyle(accent) },
+                            modifier = Modifier.testTag("settings_accent_${accent.name.lowercase()}"),
+                            label = { Text(accent.label) },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(previewScheme.primary)
+                                )
+                            }
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
                 Text(
                     text = "Color theme",
                     style = MaterialTheme.typography.titleSmall,
@@ -184,7 +314,7 @@ fun SettingsScreen(
             }
 
             SettingsSectionCard(
-                icon = Icons.Rounded.AutoAwesome,
+                icon = AppIcons.AutoAwesome,
                 title = "Gemini Intelligence"
             ) {
                 Text(
@@ -312,7 +442,7 @@ fun SettingsScreen(
             }
 
             SettingsSectionCard(
-                icon = Icons.Rounded.RecordVoiceOver,
+                icon = AppIcons.RecordVoiceOver,
                 title = "Voice & Playback"
             ) {
                 SettingsSwitchRow(
@@ -324,7 +454,7 @@ fun SettingsScreen(
             }
 
             SettingsSectionCard(
-                icon = Icons.Rounded.VerifiedUser,
+                icon = AppIcons.VerifiedUser,
                 title = "Account & Diagnostics"
             ) {
                 Row(
@@ -446,7 +576,7 @@ fun SettingsScreen(
                         )
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteSweep,
+                            imageVector = AppIcons.DeleteSweep,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -465,7 +595,7 @@ fun SettingsScreen(
                         )
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Logout,
+                            imageVector = AppIcons.Logout,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -511,6 +641,7 @@ private fun SettingsSectionCard(
     title: String,
     content: @Composable () -> Unit
 ) {
+    val uiScale = LocalUiScale.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -519,8 +650,8 @@ private fun SettingsSectionCard(
         tonalElevation = 1.dp
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding((16f * uiScale.spacingFactor).dp),
+            verticalArrangement = Arrangement.spacedBy((12f * uiScale.spacingFactor).dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

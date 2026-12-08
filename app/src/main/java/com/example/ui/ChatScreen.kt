@@ -15,6 +15,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,25 +41,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.StopCircle
-import androidx.compose.material.icons.rounded.VolumeUp
+import com.example.ui.theme.AppIcons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -66,6 +55,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -118,9 +109,14 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.auth.signOut
+import com.example.data.AccentStyle
 import com.example.data.AiMode
 import com.example.data.ChatMessage
 import com.example.data.MediaStorageHelper
+import com.example.data.ThemePreference
+import com.example.data.UiScale
+import com.example.ui.theme.LocalUiScale
+import com.example.ui.theme.colorSchemeFor
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -137,64 +133,80 @@ fun ChatScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val conversationsState by viewModel.conversationsState.collectAsStateWithLifecycle()
     val messagesState by viewModel.messagesState.collectAsStateWithLifecycle()
     val activeConversationId by viewModel.activeConversationId.collectAsStateWithLifecycle()
     val composerState by viewModel.composerState.collectAsStateWithLifecycle()
+    val settings by viewModel.settingsState.collectAsStateWithLifecycle()
 
     var promptDraft by remember { mutableStateOf("") }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var showPromptToolkit by remember { mutableStateOf(false) }
     var speakingMessageKey by remember { mutableStateOf<String?>(null) }
     var isTtsReady by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
-    val tts = remember(context) {
-        var engine: TextToSpeech? = null
-        engine = TextToSpeech(context.applicationContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                engine?.language = Locale.getDefault()
-                isTtsReady = true
-            }
-        }
-        engine
-    }
+    var tts by remember { mutableStateOf<TextToSpeech?>(null) }
 
-    DisposableEffect(tts) {
-        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) {
-                speakingMessageKey = null
-            }
-
-            @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) {
-                speakingMessageKey = null
-            }
-        })
+    DisposableEffect(Unit) {
         onDispose {
-            tts.stop()
-            tts.shutdown()
+            tts?.stop()
+            tts?.shutdown()
+            tts = null
         }
     }
 
     val speakText: (String, String) -> Unit = { key, rawText ->
-        if (!isTtsReady) {
-            scope.launch { snackbarHostState.showSnackbar("Text-to-Speech is not ready on this device.") }
-        } else if (speakingMessageKey == key) {
-            tts.stop()
+        val cleanText = rawText
+            .replace(Regex("```[a-zA-Z0-9]*"), "")
+            .replace("`", "")
+            .replace("**", "")
+            .take(3500)
+
+        if (speakingMessageKey == key) {
+            tts?.stop()
             speakingMessageKey = null
         } else {
-            val cleanText = rawText
-                .replace(Regex("```[a-zA-Z0-9]*"), "")
-                .replace("`", "")
-                .replace("**", "")
-                .take(3500)
-            speakingMessageKey = key
-            tts.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, key)
+            val existing = tts
+            if (existing != null && isTtsReady) {
+                speakingMessageKey = key
+                existing.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, key)
+            } else if (existing == null) {
+                speakingMessageKey = key
+                var createdEngine: TextToSpeech? = null
+                createdEngine = TextToSpeech(context.applicationContext) { status ->
+                    if (status == TextToSpeech.SUCCESS) {
+                        val engine = createdEngine ?: return@TextToSpeech
+                        engine.language = Locale.getDefault()
+                        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) {}
+                            override fun onDone(utteranceId: String?) {
+                                speakingMessageKey = null
+                            }
+
+                            @Deprecated("Deprecated in Java")
+                            override fun onError(utteranceId: String?) {
+                                speakingMessageKey = null
+                            }
+                        })
+                        isTtsReady = true
+                        engine.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, key)
+                    } else {
+                        speakingMessageKey = null
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Text-to-Speech is not ready on this device.")
+                        }
+                    }
+                }
+                tts = createdEngine
+            } else {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Starting Text-to-Speech…")
+                }
+            }
         }
     }
 
@@ -301,8 +313,25 @@ fun ChatScreen(
     }
 
     val performSignOut: () -> Unit = {
-        tts.stop()
-        signOut(credentialManager = credentialManager, scope = scope)
+        tts?.stop()
+        signOut(credentialManager = CredentialManager.create(context), scope = scope)
+    }
+
+    val currentMessages = (messagesState as? UiState.Success)?.data.orEmpty()
+    val activeTitle = (conversationsState as? UiState.Success)?.data
+        ?.firstOrNull { it.id == activeConversationId }
+        ?.title
+        .orEmpty()
+    val exportActiveChat: () -> Unit = {
+        if (currentMessages.isNotEmpty()) {
+            val markdown = viewModel.buildConversationExportMarkdown(activeTitle, currentMessages)
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, activeTitle.ifBlank { "Mini Gemini Chat" })
+                putExtra(Intent.EXTRA_TEXT, markdown)
+            }
+            context.startActivity(Intent.createChooser(sendIntent, "Export conversation"))
+        }
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -341,6 +370,14 @@ fun ChatScreen(
                     onOpenMenu = {},
                     onOpenSettings = onOpenSettings,
                     currentUser = currentUser,
+                    currentTheme = settings.theme,
+                    currentUiScale = settings.uiScale,
+                    currentAccentStyle = settings.accentStyle,
+                    onSelectUiScale = viewModel::setUiScale,
+                    onSelectAccentStyle = viewModel::setAccentStyle,
+                    onOpenPromptToolkit = { showPromptToolkit = true },
+                    canExportChat = currentMessages.isNotEmpty(),
+                    onExportChat = exportActiveChat,
                     messagesState = messagesState,
                     composerState = composerState,
                     speakingMessageKey = speakingMessageKey,
@@ -436,6 +473,14 @@ fun ChatScreen(
                     onOpenMenu = { scope.launch { drawerState.open() } },
                     onOpenSettings = onOpenSettings,
                     currentUser = currentUser,
+                    currentTheme = settings.theme,
+                    currentUiScale = settings.uiScale,
+                    currentAccentStyle = settings.accentStyle,
+                    onSelectUiScale = viewModel::setUiScale,
+                    onSelectAccentStyle = viewModel::setAccentStyle,
+                    onOpenPromptToolkit = { showPromptToolkit = true },
+                    canExportChat = currentMessages.isNotEmpty(),
+                    onExportChat = exportActiveChat,
                     messagesState = messagesState,
                     composerState = composerState,
                     speakingMessageKey = speakingMessageKey,
@@ -489,6 +534,17 @@ fun ChatScreen(
         }
     }
 
+    if (showPromptToolkit) {
+        PromptToolkitSheet(
+            onDismiss = { showPromptToolkit = false },
+            onSelectTemplate = { item ->
+                viewModel.setMode(item.recommendedMode)
+                promptDraft = item.prompt
+                showPromptToolkit = false
+            }
+        )
+    }
+
     if (showAccountDialog) {
         AccountDialog(
             user = currentUser,
@@ -511,6 +567,14 @@ private fun ChatMainPane(
     onOpenMenu: () -> Unit,
     onOpenSettings: () -> Unit,
     currentUser: FirebaseUser?,
+    currentTheme: ThemePreference,
+    currentUiScale: UiScale,
+    currentAccentStyle: AccentStyle,
+    onSelectUiScale: (UiScale) -> Unit,
+    onSelectAccentStyle: (AccentStyle) -> Unit,
+    onOpenPromptToolkit: () -> Unit,
+    canExportChat: Boolean,
+    onExportChat: () -> Unit,
     messagesState: UiState<List<ChatMessage>>,
     composerState: ChatComposerState,
     speakingMessageKey: String?,
@@ -554,8 +618,15 @@ private fun ChatMainPane(
                 showMenuButton = showMenuButton,
                 selectedMode = composerState.selectedMode,
                 currentUser = currentUser,
+                currentTheme = currentTheme,
+                currentUiScale = currentUiScale,
+                currentAccentStyle = currentAccentStyle,
+                canExportChat = canExportChat,
                 onOpenMenu = onOpenMenu,
                 onNewChat = onNewChat,
+                onSelectUiScale = onSelectUiScale,
+                onSelectAccentStyle = onSelectAccentStyle,
+                onExportChat = onExportChat,
                 onOpenSettings = onOpenSettings,
                 onAccountClick = onAccountClick
             )
@@ -566,6 +637,7 @@ private fun ChatMainPane(
                 composerState = composerState,
                 onPromptChange = onPromptChange,
                 onSelectMode = onSelectMode,
+                onOpenPromptToolkit = onOpenPromptToolkit,
                 onPickImage = onPickImage,
                 onPickFile = onPickFile,
                 onStartVoiceRecording = onStartVoiceRecording,
@@ -623,7 +695,7 @@ private fun ChatMainPane(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ErrorOutline,
+                                imageVector = AppIcons.ErrorOutline,
                                 contentDescription = "Error",
                                 tint = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -691,6 +763,7 @@ private fun ChatMainPane(
                                 currentUser = currentUser,
                                 selectedMode = composerState.selectedMode,
                                 onSelectMode = onSelectMode,
+                                onOpenPromptToolkit = onOpenPromptToolkit,
                                 onStarterPromptClick = { starter ->
                                     onSendPrompt(starter)
                                 },
@@ -702,6 +775,7 @@ private fun ChatMainPane(
                                 composerState = composerState,
                                 speakingMessageKey = speakingMessageKey,
                                 onRegenerate = onRegenerate,
+                                onExportChat = onExportChat,
                                 onSpeakMessage = onSpeakMessage,
                                 onShareMessage = onShareMessage,
                                 onSaveImage = onSaveImage,
@@ -725,11 +799,26 @@ private fun ChatTopBar(
     showMenuButton: Boolean,
     selectedMode: AiMode,
     currentUser: FirebaseUser?,
+    currentTheme: ThemePreference,
+    currentUiScale: UiScale,
+    currentAccentStyle: AccentStyle,
+    canExportChat: Boolean,
     onOpenMenu: () -> Unit,
     onNewChat: () -> Unit,
+    onSelectUiScale: (UiScale) -> Unit,
+    onSelectAccentStyle: (AccentStyle) -> Unit,
+    onExportChat: () -> Unit,
     onOpenSettings: () -> Unit,
     onAccountClick: () -> Unit
 ) {
+    var displayMenuExpanded by remember { mutableStateOf(false) }
+    val uiScale = LocalUiScale.current
+    val isDarkPreview = when (currentTheme) {
+        ThemePreference.SYSTEM -> isSystemInDarkTheme()
+        ThemePreference.DARK -> true
+        ThemePreference.LIGHT -> false
+    }
+
     Surface(
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
         contentColor = MaterialTheme.colorScheme.onSurface,
@@ -739,7 +828,7 @@ private fun ChatTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = (6f * uiScale.spacingFactor.coerceIn(0.85f, 1.15f)).dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -768,7 +857,7 @@ private fun ChatTopBar(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
+                            imageVector = AppIcons.AutoAwesome,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
@@ -776,21 +865,122 @@ private fun ChatTopBar(
                         Text(
                             text = "Mini Gemini",
                             style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Text(
-                        text = selectedMode.badgeModelName,
+                        text = "${selectedMode.badgeModelName} • ${currentUiScale.label}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary
+                        color = MaterialTheme.colorScheme.secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(0.dp)
             ) {
+                Box {
+                    IconButton(
+                        onClick = { displayMenuExpanded = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("display_size_menu_button")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.FormatSize,
+                            contentDescription = stringResource(R.string.display_size_menu),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = displayMenuExpanded,
+                        onDismissRequest = { displayMenuExpanded = false }
+                    ) {
+                        Text(
+                            text = "Interface size",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                        UiScale.entries.forEach { scale ->
+                            DropdownMenuItem(
+                                text = { Text(scale.label) },
+                                leadingIcon = {
+                                    if (currentUiScale == scale) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = AppIcons.FormatSize,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    displayMenuExpanded = false
+                                    onSelectUiScale(scale)
+                                }
+                            )
+                        }
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        Text(
+                            text = "Accent palette",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                        AccentStyle.entries.forEach { accent ->
+                            val swatchScheme = colorSchemeFor(isDarkPreview, accent)
+                            DropdownMenuItem(
+                                text = { Text(accent.label) },
+                                leadingIcon = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(swatchScheme.primary)
+                                    )
+                                },
+                                trailingIcon = if (currentAccentStyle == accent) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                } else null,
+                                onClick = {
+                                    displayMenuExpanded = false
+                                    onSelectAccentStyle(accent)
+                                }
+                            )
+                        }
+                        if (canExportChat) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.export_chat)) },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.Share, contentDescription = null)
+                                },
+                                onClick = {
+                                    displayMenuExpanded = false
+                                    onExportChat()
+                                }
+                            )
+                        }
+                    }
+                }
+
                 IconButton(
                     onClick = onNewChat,
                     modifier = Modifier
@@ -798,7 +988,7 @@ private fun ChatTopBar(
                         .testTag("new_chat_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.EditNote,
+                        imageVector = AppIcons.EditNote,
                         contentDescription = stringResource(R.string.new_chat),
                         tint = MaterialTheme.colorScheme.onSurface
                     )
@@ -836,31 +1026,34 @@ private fun WelcomeEmptyState(
     currentUser: FirebaseUser?,
     selectedMode: AiMode,
     onSelectMode: (AiMode) -> Unit,
+    onOpenPromptToolkit: () -> Unit,
     onStarterPromptClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val uiScale = LocalUiScale.current
+    val spacingFactor = uiScale.spacingFactor
     val firstName = currentUser?.displayName?.split(" ")?.firstOrNull()?.takeIf { it.isNotBlank() }
         ?: "there"
 
     val starters = remember {
         listOf(
             StarterPrompt(
-                icon = Icons.Rounded.AutoFixHigh,
+                icon = AppIcons.AutoFixHigh,
                 title = "Generate a picture",
                 prompt = "Generate a picture of a glowing cyberpunk skyline reflected in rain puddles at night"
             ),
             StarterPrompt(
-                icon = Icons.Rounded.Code,
+                icon = AppIcons.Code,
                 title = "Write clean Kotlin",
                 prompt = "Write a clean Kotlin Coroutine retry helper with exponential backoff."
             ),
             StarterPrompt(
-                icon = Icons.Rounded.Psychology,
+                icon = AppIcons.Psychology,
                 title = "Think through a plan",
                 prompt = "Help me design a 4-week study plan to master Jetpack Compose and system design."
             ),
             StarterPrompt(
-                icon = Icons.Rounded.Bolt,
+                icon = AppIcons.Bolt,
                 title = "Explain simply",
                 prompt = "Explain how large language models stream tokens in plain, intuitive terms."
             )
@@ -871,13 +1064,16 @@ private fun WelcomeEmptyState(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .padding(
+                horizontal = (18f * spacingFactor).dp,
+                vertical = (16f * spacingFactor).dp
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             modifier = Modifier
-                .size(76.dp)
+                .size((76f * spacingFactor.coerceIn(0.82f, 1.25f)).dp)
                 .clip(RoundedCornerShape(22.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
@@ -889,21 +1085,21 @@ private fun WelcomeEmptyState(
             )
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height((14f * spacingFactor).dp))
 
         Text(
             text = "Hello, $firstName",
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height((4f * spacingFactor).dp))
         Text(
-            text = "Choose an intelligence mode or start with a prompt below.",
+            text = "Choose an intelligence mode, pick a template, or start below.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height((16f * spacingFactor).dp))
 
         Row(
             modifier = Modifier
@@ -921,7 +1117,7 @@ private fun WelcomeEmptyState(
                         Icon(
                             imageVector = iconForMode(mode),
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size((16f * spacingFactor.coerceIn(0.88f, 1.2f)).dp)
                         )
                     },
                     colors = FilterChipDefaults.filterChipColors(
@@ -932,11 +1128,11 @@ private fun WelcomeEmptyState(
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height((14f * spacingFactor).dp))
 
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy((10f * spacingFactor).dp)
         ) {
             starters.forEach { starter ->
                 Surface(
@@ -953,12 +1149,12 @@ private fun WelcomeEmptyState(
                     tonalElevation = 1.dp
                 ) {
                     Row(
-                        modifier = Modifier.padding(13.dp),
+                        modifier = Modifier.padding((13f * spacingFactor).dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy((12f * spacingFactor).dp)
                     ) {
                         Surface(
-                            modifier = Modifier.size(36.dp),
+                            modifier = Modifier.size((36f * spacingFactor.coerceIn(0.85f, 1.25f)).dp),
                             shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.secondaryContainer
                         ) {
@@ -967,7 +1163,7 @@ private fun WelcomeEmptyState(
                                     imageVector = starter.icon,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(19.dp)
+                                    modifier = Modifier.size((19f * spacingFactor.coerceIn(0.85f, 1.2f)).dp)
                                 )
                             }
                         }
@@ -988,6 +1184,22 @@ private fun WelcomeEmptyState(
                     }
                 }
             }
+
+            OutlinedButton(
+                onClick = onOpenPromptToolkit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("welcome_prompt_toolkit_button"),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Icon(
+                    imageVector = AppIcons.Widgets,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Browse Prompt Toolkit")
+            }
         }
     }
 }
@@ -998,6 +1210,7 @@ private fun MessageFeed(
     composerState: ChatComposerState,
     speakingMessageKey: String?,
     onRegenerate: () -> Unit,
+    onExportChat: () -> Unit,
     onSpeakMessage: (String, String) -> Unit,
     onShareMessage: (String) -> Unit,
     onSaveImage: (Bitmap) -> Unit,
@@ -1009,10 +1222,17 @@ private fun MessageFeed(
     val listState = rememberLazyListState()
     val clipboard = LocalClipboardManager.current
     val copiedLabel = stringResource(R.string.copied_to_clipboard)
+    val uiScale = LocalUiScale.current
+    val spacingFactor = uiScale.spacingFactor
+    val wordCount = remember(messages) {
+        messages.sumOf { msg ->
+            msg.text.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
+        }
+    }
 
     LaunchedEffect(messages.size, composerState.streamingText, composerState.isGenerating) {
-        val total = messages.size + if (composerState.isGenerating) 1 else 0
-        if (total > 0) {
+        val total = messages.size + 1 + if (composerState.isGenerating) 1 else 0
+        if (total > 1) {
             listState.animateScrollToItem(total - 1)
         }
     }
@@ -1020,9 +1240,61 @@ private fun MessageFeed(
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(
+            horizontal = (14f * spacingFactor).dp,
+            vertical = (12f * spacingFactor).dp
+        ),
+        verticalArrangement = Arrangement.spacedBy((14f * spacingFactor).dp)
     ) {
+        if (messages.isNotEmpty()) {
+            item(key = "thread_stats_header") {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = (14f * spacingFactor).dp,
+                                vertical = (6f * spacingFactor.coerceIn(0.85f, 1.15f)).dp
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "${messages.size} messages • ~$wordCount words",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable(onClick = onExportChat)
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .testTag("export_chat_pill_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = stringResource(R.string.export_chat),
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Export",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         itemsIndexed(
             items = messages,
             key = { index, item -> item.id.ifBlank { "msg_$index" } }
@@ -1099,7 +1371,7 @@ private fun MessageFeed(
                             label = { Text(suggestion, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             icon = {
                                 Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    imageVector = AppIcons.AutoAwesome,
                                     contentDescription = null,
                                     modifier = Modifier.size(15.dp)
                                 )
@@ -1117,24 +1389,28 @@ private fun UserMessageBubble(
     message: ChatMessage,
     sessionBitmap: Bitmap?
 ) {
+    val spacingFactor = LocalUiScale.current.spacingFactor
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End
     ) {
         Surface(
-            modifier = Modifier.widthIn(max = 520.dp),
+            modifier = Modifier.widthIn(max = 540.dp),
             shape = RoundedCornerShape(
-                topStart = 20.dp,
+                topStart = (20f * spacingFactor.coerceIn(0.85f, 1.2f)).dp,
                 topEnd = 6.dp,
-                bottomStart = 20.dp,
-                bottomEnd = 20.dp
+                bottomStart = (20f * spacingFactor.coerceIn(0.85f, 1.2f)).dp,
+                bottomEnd = (20f * spacingFactor.coerceIn(0.85f, 1.2f)).dp
             ),
             color = MaterialTheme.colorScheme.primaryContainer,
             tonalElevation = 2.dp
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.padding(
+                    horizontal = (16f * spacingFactor).dp,
+                    vertical = (12f * spacingFactor).dp
+                ),
+                verticalArrangement = Arrangement.spacedBy((8f * spacingFactor).dp)
             ) {
                 if (sessionBitmap != null) {
                     Image(
@@ -1142,7 +1418,7 @@ private fun UserMessageBubble(
                         contentDescription = "Attached image",
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(170.dp)
+                            .height((170f * spacingFactor.coerceIn(0.82f, 1.28f)).dp)
                             .clip(RoundedCornerShape(12.dp)),
                         contentScale = ContentScale.Crop
                     )
@@ -1152,7 +1428,7 @@ private fun UserMessageBubble(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Image,
+                            imageVector = AppIcons.Image,
                             contentDescription = null,
                             modifier = Modifier.size(15.dp),
                             tint = MaterialTheme.colorScheme.onPrimaryContainer
@@ -1190,16 +1466,17 @@ private fun ModelMessageCard(
     onCopyCode: (String) -> Unit,
     onRegenerate: () -> Unit
 ) {
+    val spacingFactor = LocalUiScale.current.spacingFactor
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape((20f * spacingFactor.coerceIn(0.85f, 1.2f)).dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.28f)),
         tonalElevation = 1.dp
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding((14f * spacingFactor).dp),
+            verticalArrangement = Arrangement.spacedBy((10f * spacingFactor).dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1208,19 +1485,19 @@ private fun ModelMessageCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy((8f * spacingFactor).dp)
                 ) {
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.size(26.dp)
+                        modifier = Modifier.size((26f * spacingFactor.coerceIn(0.85f, 1.25f)).dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
+                                imageVector = AppIcons.AutoAwesome,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size((15f * spacingFactor.coerceIn(0.85f, 1.25f)).dp)
                             )
                         }
                     }
@@ -1238,7 +1515,7 @@ private fun ModelMessageCard(
                             modifier = Modifier.size(34.dp)
                         ) {
                             Icon(
-                                imageVector = if (isSpeaking) Icons.Rounded.StopCircle else Icons.Rounded.VolumeUp,
+                                imageVector = if (isSpeaking) AppIcons.StopCircle else AppIcons.VolumeUp,
                                 contentDescription = stringResource(
                                     if (isSpeaking) R.string.stop_reading else R.string.read_aloud
                                 ),
@@ -1255,7 +1532,7 @@ private fun ModelMessageCard(
                             modifier = Modifier.size(34.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ContentCopy,
+                                imageVector = AppIcons.ContentCopy,
                                 contentDescription = stringResource(R.string.copy_message),
                                 modifier = Modifier.size(16.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1305,7 +1582,7 @@ private fun ModelMessageCard(
                 ) {
                     OutlinedButton(onClick = onSaveImage) {
                         Icon(
-                            imageVector = Icons.Rounded.Download,
+                            imageVector = AppIcons.Download,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -1407,7 +1684,7 @@ private fun AccountDialog(
                 modifier = Modifier.testTag("confirm_sign_out_button")
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                    imageVector = AppIcons.Logout,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )

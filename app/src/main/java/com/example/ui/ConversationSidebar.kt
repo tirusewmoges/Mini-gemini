@@ -22,15 +22,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
@@ -66,6 +61,8 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.Conversation
+import com.example.ui.theme.AppIcons
+import com.example.ui.theme.LocalUiScale
 import com.google.firebase.auth.FirebaseUser
 
 @Composable
@@ -86,13 +83,19 @@ fun ConversationSidebarContent(
 ) {
     var conversationToRename by remember { mutableStateOf<Conversation?>(null) }
     var conversationToDelete by remember { mutableStateOf<Conversation?>(null) }
+    val uiScale = LocalUiScale.current
+    val spacingFactor = uiScale.spacingFactor
+    val totalCount = (conversationsState as? UiState.Success)?.data?.size ?: 0
 
     Column(
         modifier = modifier
             .fillMaxHeight()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(
+                horizontal = (14f * spacingFactor).dp,
+                vertical = (12f * spacingFactor).dp
+            )
     ) {
         Row(
             modifier = Modifier
@@ -114,7 +117,7 @@ fun ConversationSidebarContent(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
+                            imageVector = AppIcons.AutoAwesome,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
@@ -126,6 +129,19 @@ fun ConversationSidebarContent(
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+                if (totalCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer
+                    ) {
+                        Text(
+                            text = totalCount.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
             }
 
             IconButton(
@@ -148,7 +164,7 @@ fun ConversationSidebarContent(
             onClick = onNewChat,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .height((48f * spacingFactor.coerceAtLeast(1f)).dp)
                 .testTag("sidebar_new_chat_button"),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
@@ -252,7 +268,7 @@ fun ConversationSidebarContent(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ChatBubbleOutline,
+                                imageVector = AppIcons.ChatBubbleOutline,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                 modifier = Modifier.size(32.dp)
@@ -324,7 +340,7 @@ fun ConversationSidebarContent(
                     .testTag("sidebar_sign_out_button")
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                    imageVector = AppIcons.Logout,
                     contentDescription = stringResource(R.string.sign_out),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -384,10 +400,16 @@ private fun ConversationRow(
             null
         }
     ) {
+        val rowSpacing = LocalUiScale.current.spacingFactor
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                .padding(
+                    start = (12f * rowSpacing).dp,
+                    end = 4.dp,
+                    top = (8f * rowSpacing).dp,
+                    bottom = (8f * rowSpacing).dp
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -397,7 +419,7 @@ private fun ConversationRow(
                 ) {
                     if (conversation.pinned) {
                         Icon(
-                            imageVector = Icons.Rounded.PushPin,
+                            imageVector = AppIcons.PushPin,
                             contentDescription = "Pinned",
                             modifier = Modifier.size(13.dp),
                             tint = MaterialTheme.colorScheme.secondary
@@ -443,7 +465,7 @@ private fun ConversationRow(
                     DropdownMenuItem(
                         text = { Text(if (conversation.pinned) "Unpin" else "Pin") },
                         leadingIcon = {
-                            Icon(Icons.Rounded.PushPin, contentDescription = null)
+                            Icon(AppIcons.PushPin, contentDescription = null)
                         },
                         onClick = {
                             menuExpanded = false
@@ -464,7 +486,7 @@ private fun ConversationRow(
                         text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                         leadingIcon = {
                             Icon(
-                                Icons.Rounded.DeleteOutline,
+                                AppIcons.DeleteOutline,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.error
                             )

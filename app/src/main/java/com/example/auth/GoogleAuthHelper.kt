@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "Auth"
 
@@ -77,7 +78,10 @@ fun attemptAutoSignIn(
     val activityContext = context.findActivity() ?: context
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activityContext, request).credential
+            val response = withTimeoutOrNull(2_500L) {
+                credentialManager.getCredential(activityContext, request)
+            }
+            val cred = response?.credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(

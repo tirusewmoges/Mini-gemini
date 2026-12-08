@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +31,9 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.AppIcons
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalUiScale
 
 private sealed interface MarkdownBlock {
     data class Prose(val text: String) : MarkdownBlock
@@ -50,11 +50,13 @@ fun RichMessageText(
     val blocks = remember(markdown) { parseMarkdownBlocks(markdown) }
     val inlineCodeBg = MaterialTheme.colorScheme.surfaceVariant
     val accentColor = MaterialTheme.colorScheme.primary
+    val uiScale = LocalUiScale.current
+    val inlineCodeSize = (13.5f * uiScale.textFactor).sp
 
     SelectionContainer {
         Column(
             modifier = modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy((10f * uiScale.spacingFactor).dp)
         ) {
             blocks.forEach { block ->
                 when (block) {
@@ -68,7 +70,7 @@ fun RichMessageText(
 
                     is MarkdownBlock.Prose -> {
                         val lines = block.text.lines()
-                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy((5f * uiScale.spacingFactor).dp)) {
                             lines.forEach { rawLine ->
                                 val trimmed = rawLine.trimStart()
                                 when {
@@ -77,7 +79,8 @@ fun RichMessageText(
                                             text = parseInlineMarkdown(
                                                 trimmed.removePrefix("### "),
                                                 inlineCodeBg,
-                                                accentColor
+                                                accentColor,
+                                                inlineCodeSize
                                             ),
                                             style = MaterialTheme.typography.titleMedium,
                                             color = textColor,
@@ -90,7 +93,8 @@ fun RichMessageText(
                                             text = parseInlineMarkdown(
                                                 trimmed.removePrefix("## "),
                                                 inlineCodeBg,
-                                                accentColor
+                                                accentColor,
+                                                inlineCodeSize
                                             ),
                                             style = MaterialTheme.typography.titleLarge,
                                             color = textColor
@@ -102,7 +106,8 @@ fun RichMessageText(
                                             text = parseInlineMarkdown(
                                                 trimmed.removePrefix("# "),
                                                 inlineCodeBg,
-                                                accentColor
+                                                accentColor,
+                                                inlineCodeSize
                                             ),
                                             style = MaterialTheme.typography.headlineSmall,
                                             color = textColor
@@ -112,7 +117,7 @@ fun RichMessageText(
                                     trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy((8f * uiScale.spacingFactor).dp)
                                         ) {
                                             Text(
                                                 text = "•",
@@ -124,7 +129,8 @@ fun RichMessageText(
                                                 text = parseInlineMarkdown(
                                                     trimmed.drop(2),
                                                     inlineCodeBg,
-                                                    accentColor
+                                                    accentColor,
+                                                    inlineCodeSize
                                                 ),
                                                 style = MaterialTheme.typography.bodyLarge,
                                                 color = textColor,
@@ -134,7 +140,7 @@ fun RichMessageText(
                                     }
 
                                     trimmed.isEmpty() -> {
-                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Spacer(modifier = Modifier.height((2f * uiScale.spacingFactor).dp))
                                     }
 
                                     else -> {
@@ -142,7 +148,8 @@ fun RichMessageText(
                                             text = parseInlineMarkdown(
                                                 rawLine,
                                                 inlineCodeBg,
-                                                accentColor
+                                                accentColor,
+                                                inlineCodeSize
                                             ),
                                             style = MaterialTheme.typography.bodyLarge,
                                             color = textColor
@@ -165,6 +172,7 @@ private fun CodeBlockCard(
     onCopy: () -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
+    val uiScale = LocalUiScale.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -192,9 +200,9 @@ private fun CodeBlockCard(
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ContentCopy,
+                        imageVector = AppIcons.ContentCopy,
                         contentDescription = "Copy code",
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size((16f * uiScale.spacingFactor.coerceAtLeast(0.9f)).dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -202,13 +210,17 @@ private fun CodeBlockCard(
             Text(
                 text = code,
                 fontFamily = JetBrainsMonoFontFamily,
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
+                fontSize = (13f * uiScale.textFactor).sp,
+                lineHeight = (19f * uiScale.textFactor).sp,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                    .padding(
+                        start = (12f * uiScale.spacingFactor).dp,
+                        end = (12f * uiScale.spacingFactor).dp,
+                        bottom = (12f * uiScale.spacingFactor).dp
+                    )
             )
         }
     }
@@ -259,7 +271,8 @@ private fun parseMarkdownBlocks(input: String): List<MarkdownBlock> {
 private fun parseInlineMarkdown(
     text: String,
     inlineCodeBg: Color,
-    accentColor: Color
+    accentColor: Color,
+    inlineCodeSize: androidx.compose.ui.unit.TextUnit
 ): AnnotatedString = buildAnnotatedString {
     var i = 0
     while (i < text.length) {
@@ -283,7 +296,7 @@ private fun parseInlineMarkdown(
                     pushStyle(
                         SpanStyle(
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 13.5.sp,
+                            fontSize = inlineCodeSize,
                             background = inlineCodeBg,
                             color = accentColor
                         )

@@ -39,7 +39,6 @@ import com.example.ui.theme.MiniGeminiTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,7 +72,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            MiniGeminiTheme(darkTheme = useDarkTheme) {
+            MiniGeminiTheme(
+                darkTheme = useDarkTheme,
+                uiScale = appSettings.uiScale,
+                accentStyle = appSettings.accentStyle
+            ) {
                 AppNavigation(settingsRepository = settingsRepo)
             }
         }
@@ -100,11 +103,9 @@ fun AppNavigation(
                         val app = checkNotNull(this[APPLICATION_KEY]) {
                             "APPLICATION_KEY missing from CreationExtras"
                         }
-                        val databaseId = app.getString(R.string.firestore_database_id)
-                        val db = FirebaseFirestore.getInstance(databaseId)
                         ChatViewModel(
                             appContext = app.applicationContext,
-                            repository = ChatRepository(db),
+                            repository = ChatRepository(app.applicationContext),
                             aiService = GeminiAiService(),
                             settingsRepository = settingsRepository,
                             currentUserId = user.uid
@@ -117,7 +118,6 @@ fun AppNavigation(
             val settings by viewModel.settingsState.collectAsStateWithLifecycle()
             val context = LocalContext.current
             val scope = rememberCoroutineScope()
-            val credentialManager = remember(context) { CredentialManager.create(context) }
 
             if (showSettings) {
                 SettingsScreen(
@@ -125,6 +125,8 @@ fun AppNavigation(
                     currentUser = user,
                     onBack = { showSettings = false },
                     onSelectTheme = viewModel::setTheme,
+                    onSelectUiScale = viewModel::setUiScale,
+                    onSelectAccentStyle = viewModel::setAccentStyle,
                     onSelectDefaultMode = viewModel::setDefaultMode,
                     onSelectResponseLength = viewModel::setResponseLength,
                     onSaveCustomInstructions = viewModel::setCustomInstructions,
@@ -136,7 +138,7 @@ fun AppNavigation(
                     },
                     onSignOut = {
                         showSettings = false
-                        signOut(credentialManager = credentialManager, scope = scope)
+                        signOut(credentialManager = CredentialManager.create(context), scope = scope)
                     }
                 )
             } else {

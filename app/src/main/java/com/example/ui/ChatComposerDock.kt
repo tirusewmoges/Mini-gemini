@@ -27,19 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.AddPhotoAlternate
-import androidx.compose.material.icons.rounded.AttachFile
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.Psychology
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -68,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AiMode
 import com.example.data.AttachedFileData
+import com.example.ui.theme.AppIcons
+import com.example.ui.theme.LocalUiScale
 
 @Composable
 fun ChatComposerDock(
@@ -75,6 +65,7 @@ fun ChatComposerDock(
     composerState: ChatComposerState,
     onPromptChange: (String) -> Unit,
     onSelectMode: (AiMode) -> Unit,
+    onOpenPromptToolkit: () -> Unit,
     onPickImage: () -> Unit,
     onPickFile: () -> Unit,
     onStartVoiceRecording: () -> Unit,
@@ -86,6 +77,10 @@ fun ChatComposerDock(
     onSend: () -> Unit,
     onStop: () -> Unit
 ) {
+    val uiScale = LocalUiScale.current
+    val spacingFactor = uiScale.spacingFactor
+    val actionVisualSize = (38f * spacingFactor.coerceIn(0.88f, 1.2f)).dp
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -98,8 +93,11 @@ fun ChatComposerDock(
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 780.dp)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(
+                    horizontal = (12f * spacingFactor).dp,
+                    vertical = (8f * spacingFactor).dp
+                ),
+            verticalArrangement = Arrangement.spacedBy((6f * spacingFactor).dp)
         ) {
             Row(
                 modifier = Modifier
@@ -122,11 +120,30 @@ fun ChatComposerDock(
                             Icon(
                                 imageVector = iconForMode(mode),
                                 contentDescription = null,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size((15f * spacingFactor.coerceIn(0.88f, 1.2f)).dp)
                             )
                         }
                     )
                 }
+
+                AssistChip(
+                    onClick = onOpenPromptToolkit,
+                    enabled = !composerState.isGenerating,
+                    modifier = Modifier.testTag("prompt_toolkit_chip"),
+                    leadingIcon = {
+                        Icon(
+                            imageVector = AppIcons.Widgets,
+                            contentDescription = null,
+                            modifier = Modifier.size((15f * spacingFactor.coerceIn(0.88f, 1.2f)).dp)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = "Prompts",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                )
 
                 if (promptDraft.isNotBlank() &&
                     !composerState.isGenerating &&
@@ -164,7 +181,7 @@ fun ChatComposerDock(
                                 bitmap = bitmap.asImageBitmap(),
                                 contentDescription = "Selected image preview",
                                 modifier = Modifier
-                                    .size(72.dp)
+                                    .size((72f * spacingFactor.coerceIn(0.85f, 1.25f)).dp)
                                     .clip(RoundedCornerShape(14.dp)),
                                 contentScale = ContentScale.Crop
                             )
@@ -223,13 +240,14 @@ fun ChatComposerDock(
                             onClick = onPickImage,
                             enabled = !composerState.isGenerating && !composerState.isTranscribingVoice,
                             modifier = Modifier
-                                .size(42.dp)
+                                .minimumInteractiveComponentSize()
                                 .testTag("attach_image_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AddPhotoAlternate,
+                                imageVector = AppIcons.AddPhotoAlternate,
                                 contentDescription = stringResource(R.string.attach_image),
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size((22f * spacingFactor.coerceIn(0.88f, 1.2f)).dp)
                             )
                         }
 
@@ -237,13 +255,14 @@ fun ChatComposerDock(
                             onClick = onPickFile,
                             enabled = !composerState.isGenerating && !composerState.isTranscribingVoice,
                             modifier = Modifier
-                                .size(42.dp)
+                                .minimumInteractiveComponentSize()
                                 .testTag("attach_file_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AttachFile,
+                                imageVector = AppIcons.AttachFile,
                                 contentDescription = stringResource(R.string.attach_file),
-                                tint = MaterialTheme.colorScheme.secondary
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size((22f * spacingFactor.coerceIn(0.88f, 1.2f)).dp)
                             )
                         }
 
@@ -296,7 +315,7 @@ fun ChatComposerDock(
                                     .testTag("voice_input_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Mic,
+                                    imageVector = AppIcons.Mic,
                                     contentDescription = stringResource(R.string.voice_input),
                                     tint = MaterialTheme.colorScheme.secondary
                                 )
@@ -316,14 +335,14 @@ fun ChatComposerDock(
                                 Surface(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.errorContainer,
-                                    modifier = Modifier.size(38.dp)
+                                    modifier = Modifier.size(actionVisualSize)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Stop,
+                                            imageVector = AppIcons.Stop,
                                             contentDescription = "Stop generating",
                                             tint = MaterialTheme.colorScheme.onErrorContainer,
-                                            modifier = Modifier.size(20.dp)
+                                            modifier = Modifier.size((20f * spacingFactor.coerceIn(0.88f, 1.2f)).dp)
                                         )
                                     }
                                 }
@@ -343,7 +362,7 @@ fun ChatComposerDock(
                                     } else {
                                         MaterialTheme.colorScheme.surfaceContainerHigh
                                     },
-                                    modifier = Modifier.size(38.dp)
+                                    modifier = Modifier.size(actionVisualSize)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
@@ -354,7 +373,7 @@ fun ChatComposerDock(
                                             } else {
                                                 MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                                             },
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size((18f * spacingFactor.coerceIn(0.88f, 1.2f)).dp)
                                         )
                                     }
                                 }
@@ -383,7 +402,7 @@ private fun AttachedFileChip(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.Description,
+                imageVector = AppIcons.Description,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.size(18.dp)
@@ -456,7 +475,7 @@ private fun InAppVoiceRecorderBar(
             }
 
             Icon(
-                imageVector = Icons.Rounded.GraphicEq,
+                imageVector = AppIcons.GraphicEq,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.error,
                 modifier = Modifier.size(20.dp)
@@ -492,7 +511,7 @@ private fun InAppVoiceRecorderBar(
                 modifier = Modifier.testTag("transcribe_voice_button")
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.TextFields,
+                    imageVector = AppIcons.TextFields,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
@@ -526,9 +545,9 @@ private fun InAppVoiceRecorderBar(
 }
 
 fun iconForMode(mode: AiMode): ImageVector = when (mode) {
-    AiMode.CHAT -> Icons.Rounded.AutoAwesome
-    AiMode.REASON -> Icons.Rounded.Psychology
-    AiMode.FAST -> Icons.Rounded.Bolt
-    AiMode.CREATIVE -> Icons.Rounded.Brush
-    AiMode.IMAGE -> Icons.Rounded.AutoFixHigh
+    AiMode.CHAT -> AppIcons.AutoAwesome
+    AiMode.REASON -> AppIcons.Psychology
+    AiMode.FAST -> AppIcons.Bolt
+    AiMode.CREATIVE -> AppIcons.Brush
+    AiMode.IMAGE -> AppIcons.AutoFixHigh
 }

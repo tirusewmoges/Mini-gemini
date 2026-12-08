@@ -21,13 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Login
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.CloudSync
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.ImageSearch
+import com.example.ui.theme.AppIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -144,7 +138,7 @@ fun AuthScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
+                        imageVector = AppIcons.AutoAwesome,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                         tint = MaterialTheme.colorScheme.primary
@@ -199,17 +193,17 @@ fun AuthScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 FeatureHighlightRow(
-                    icon = Icons.Rounded.Bolt,
+                    icon = AppIcons.Bolt,
                     title = "Streaming Gemini Intelligence",
                     subtitle = "Switch seamlessly between Balanced, Deep Think, Fast, and Creative modes."
                 )
                 FeatureHighlightRow(
-                    icon = Icons.Rounded.ImageSearch,
+                    icon = AppIcons.ImageSearch,
                     title = "Multimodal Vision Analysis",
                     subtitle = "Attach photos directly from your gallery to inspect, debug, or brainstorm."
                 )
                 FeatureHighlightRow(
-                    icon = Icons.Rounded.CloudSync,
+                    icon = AppIcons.CloudSync,
                     title = "Synced Conversation History",
                     subtitle = "Your chats stay private and synced to your Google account across sessions."
                 )
@@ -233,7 +227,7 @@ fun AuthScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ErrorOutline,
+                            imageVector = AppIcons.ErrorOutline,
                             contentDescription = "Sign-in error",
                             tint = MaterialTheme.colorScheme.onErrorContainer
                         )
@@ -246,10 +240,10 @@ fun AuthScreen(
                 }
             }
 
-            val busy = isSigningIn || isAutoChecking
             Button(
                 onClick = {
                     errorMessage = null
+                    isAutoChecking = false
                     isSigningIn = true
                     onGoogleSignInClicked(
                         context = context,
@@ -269,7 +263,7 @@ fun AuthScreen(
                         }
                     )
                 },
-                enabled = !busy,
+                enabled = !isSigningIn,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
@@ -280,7 +274,7 @@ fun AuthScreen(
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 )
             ) {
-                if (busy) {
+                if (isSigningIn) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
                         color = MaterialTheme.colorScheme.onPrimary,
@@ -293,7 +287,7 @@ fun AuthScreen(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Login,
+                        imageVector = AppIcons.Login,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp)
                     )
@@ -303,6 +297,14 @@ fun AuthScreen(
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
+            }
+            if (isAutoChecking && !isSigningIn) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Checking saved session…",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
