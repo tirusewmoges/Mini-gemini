@@ -44,6 +44,7 @@ import com.example.ui.theme.LocalUiScale
 enum class PromptCategory(val label: String) {
     ALL("All"),
     MULTILINGUAL("Multilingual"),
+    DAILY("Daily Tools"),
     CODING("Coding"),
     WRITING("Writing"),
     STUDY("Study"),
@@ -232,6 +233,51 @@ private val PROMPT_TEMPLATES = listOf(
         prompt = "Generate a crisp isometric 3D diorama render with soft studio lighting showcasing: ",
         recommendedMode = AiMode.IMAGE,
         icon = AppIcons.ImageSearch
+    ),
+    PromptTemplateItem(
+        id = "daily_dual_amharic",
+        category = PromptCategory.DAILY,
+        title = "Amharic ↔ English Dual Mode",
+        subtitle = "Side-by-side fluent Amharic (አማርኛ) & English version",
+        prompt = "Provide BOTH a natural fluent Amharic (አማርኛ) version AND a clear English version for:\n\n",
+        recommendedMode = AiMode.CHAT,
+        icon = AppIcons.Translate
+    ),
+    PromptTemplateItem(
+        id = "daily_reply_crafter",
+        category = PromptCategory.DAILY,
+        title = "Smart Chat / Email Reply",
+        subtitle = "3 ready-to-send replies: short, warm, and professional",
+        prompt = "Write 3 natural reply options (Short, Warm, Professional) to this message:\n\n",
+        recommendedMode = AiMode.FAST,
+        icon = AppIcons.ChatBubbleOutline
+    ),
+    PromptTemplateItem(
+        id = "daily_receipt_math",
+        category = PromptCategory.DAILY,
+        title = "Receipt & Budget Breakdown",
+        subtitle = "Extract totals, split bills, or categorize expenses cleanly",
+        prompt = "Extract every item, calculate subtotals/splits clearly, and summarize the total expense for:\n\n",
+        recommendedMode = AiMode.REASON,
+        icon = AppIcons.Bolt
+    ),
+    PromptTemplateItem(
+        id = "daily_braindump",
+        category = PromptCategory.DAILY,
+        title = "Voice Note Organizer",
+        subtitle = "Turn messy thoughts into clean bullets and tasks",
+        prompt = "Turn these messy notes into a clean summary, checklist of tasks, and key reminders:\n\n",
+        recommendedMode = AiMode.CHAT,
+        icon = AppIcons.EditNote
+    ),
+    PromptTemplateItem(
+        id = "daily_schedule",
+        category = PromptCategory.DAILY,
+        title = "Focus Day Planner",
+        subtitle = "Time-blocked schedule tailored to your energy and deadlines",
+        prompt = "Build a realistic, focused day schedule with short breaks for these tasks and times:\n\n",
+        recommendedMode = AiMode.CHAT,
+        icon = AppIcons.AutoAwesome
     )
 )
 

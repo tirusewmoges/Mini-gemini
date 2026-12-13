@@ -593,6 +593,78 @@ class GeminiAiService {
         }
     }
 
+    fun streamScreenAssist(
+        userPrompt: String,
+        screenContextSummary: String,
+        screenshot: Bitmap? = null,
+        recordedVoiceAudio: ByteArray? = null,
+        persona: AiPersona = AiPersona.GENERAL,
+        creativity: CreativityLevel = CreativityLevel.BALANCED,
+        responseLength: ResponseLength = ResponseLength.BALANCED,
+        outputLanguage: OutputLanguage = OutputLanguage.AUTO,
+        customInstructions: String = ""
+    ): Flow<AiStreamChunk> = flow {
+        val assistCustom = buildString {
+            append(
+                "You are operating as the user's Android system Screen Assistant (triggered from anywhere on their phone). " +
+                    "Use the provided screenshot and/or extracted screen text hierarchy to give immediate, accurate, helpful answers directly about what is on their screen."
+            )
+            if (customInstructions.isNotBlank()) {
+                append("\n\nUser preferences: ")
+                append(customInstructions.trim())
+            }
+        }
+        val (primary, fallback) = modelsFor(
+            mode = AiMode.CHAT,
+            persona = persona,
+            creativity = creativity,
+            responseLength = responseLength,
+            outputLanguage = outputLanguage,
+            customInstructions = assistCustom
+        )
+
+        runWithFallback(primary, fallback, PRIMARY_MODEL) { model, modelName ->
+            val buffer = StringBuilder()
+            val promptContent = content("user") {
+                val combinedPrompt = buildString {
+                    if (screenContextSummary.isNotBlank()) {
+                        appendLine(screenContextSummary)
+                        appendLine()
+                    }
+                    append("User request: ")
+                    append(
+                        userPrompt.ifBlank {
+                            if (recordedVoiceAudio != null) {
+                                "Listen to my voice request and answer using what is visible on my screen."
+                            } else {
+                                "Summarize what is on my screen and highlight helpful actions or key info."
+                            }
+                        }
+                    )
+                }
+                text(combinedPrompt)
+                if (screenshot != null) {
+                    image(screenshot)
+                }
+                if (recordedVoiceAudio != null) {
+                    inlineData(recordedVoiceAudio, "audio/mp4")
+                }
+            }
+
+            model.generateContentStream(promptContent).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                    emit(AiStreamChunk(buffer.toString(), modelName))
+                }
+            }
+
+            if (buffer.isBlank()) {
+                throw IllegalStateException("Gemini returned an empty response.")
+            }
+        }
+    }
+
     suspend fun generateFollowUpsAndTitle(
         userPrompt: String,
         modelReply: String

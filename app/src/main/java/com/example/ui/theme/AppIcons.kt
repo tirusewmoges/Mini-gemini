@@ -1187,6 +1187,94 @@ object AppIcons {
         }
     }
 
+    val Visibility: ImageVector by lazy {
+        vector("Visibility") {
+            moveTo(12f, 4.5f)
+            curveTo(7f, 4.5f, 2.73f, 7.61f, 1f, 12f)
+            curveTo(2.73f, 16.39f, 7f, 19.5f, 12f, 19.5f)
+            reflectiveCurveTo(21.27f, 16.39f, 23f, 12f)
+            curveTo(21.27f, 7.61f, 17f, 4.5f, 12f, 4.5f)
+            close()
+            moveTo(12f, 17f)
+            curveTo(9.24f, 17f, 7f, 14.76f, 7f, 12f)
+            reflectiveCurveTo(9.24f, 7f, 12f, 7f)
+            reflectiveCurveTo(17f, 9.24f, 17f, 12f)
+            reflectiveCurveTo(14.76f, 17f, 12f, 17f)
+            close()
+            moveTo(12f, 9f)
+            curveTo(10.34f, 9f, 9f, 10.34f, 9f, 12f)
+            reflectiveCurveTo(10.34f, 15f, 12f, 15f)
+            reflectiveCurveTo(15f, 13.66f, 15f, 12f)
+            reflectiveCurveTo(13.66f, 9f, 12f, 9f)
+            close()
+        }
+    }
+
+    val OpenInNew: ImageVector by lazy {
+        vector("OpenInNew") {
+            moveTo(19f, 19f)
+            horizontalLineTo(5f)
+            verticalLineTo(5f)
+            horizontalLineTo(12f)
+            verticalLineTo(3f)
+            horizontalLineTo(5f)
+            curveTo(3.89f, 3f, 3f, 3.9f, 3f, 5f)
+            verticalLineTo(19f)
+            curveTo(3f, 20.1f, 3.89f, 21f, 5f, 21f)
+            horizontalLineTo(19f)
+            curveTo(20.1f, 21f, 21f, 20.1f, 21f, 19f)
+            verticalLineTo(12f)
+            horizontalLineTo(19f)
+            verticalLineTo(19f)
+            close()
+            moveTo(14f, 3f)
+            verticalLineTo(5f)
+            horizontalLineTo(17.59f)
+            lineTo(7.76f, 14.83f)
+            lineTo(9.17f, 16.24f)
+            lineTo(19f, 6.41f)
+            verticalLineTo(10f)
+            horizontalLineTo(21f)
+            verticalLineTo(3f)
+            horizontalLineTo(14f)
+            close()
+        }
+    }
+
+    val ScreenAssist: ImageVector by lazy {
+        vector("ScreenAssist") {
+            moveTo(21f, 3f)
+            horizontalLineTo(3f)
+            curveTo(1.9f, 3f, 1f, 3.9f, 1f, 5f)
+            verticalLineTo(17f)
+            curveTo(1f, 18.1f, 1.9f, 19f, 3f, 19f)
+            horizontalLineTo(8f)
+            verticalLineTo(21f)
+            horizontalLineTo(16f)
+            verticalLineTo(19f)
+            horizontalLineTo(21f)
+            curveTo(22.1f, 19f, 22.99f, 18.1f, 22.99f, 17f)
+            lineTo(23f, 5f)
+            curveTo(23f, 3.9f, 22.1f, 3f, 21f, 3f)
+            close()
+            moveTo(21f, 17f)
+            horizontalLineTo(3f)
+            verticalLineTo(5f)
+            horizontalLineTo(21f)
+            verticalLineTo(17f)
+            close()
+            moveTo(12f, 6.5f)
+            lineTo(13.15f, 9.85f)
+            lineTo(16.5f, 11f)
+            lineTo(13.15f, 12.15f)
+            lineTo(12f, 15.5f)
+            lineTo(10.85f, 12.15f)
+            lineTo(7.5f, 11f)
+            lineTo(10.85f, 9.85f)
+            close()
+        }
+    }
+
     private fun vector(
         name: String,
         block: PathBuilder.() -> Unit

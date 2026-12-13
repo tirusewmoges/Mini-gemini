@@ -249,6 +249,25 @@ class ChatViewModel(
         }
     }
 
+    fun openConversationById(conversationId: String) {
+        if (conversationId.isBlank()) return
+        activeGenerationJob?.cancel()
+        cancelVoiceRecording()
+        stopSpeakingAi()
+        _activeConversationId.value = conversationId
+        hasUserSelectedModeInSession = true
+        _composerState.update {
+            it.copy(
+                isGenerating = false,
+                isGeneratingImage = false,
+                streamingText = "",
+                streamingModel = null,
+                aiError = null,
+                followUpSuggestions = emptyList()
+            )
+        }
+    }
+
     fun startNewChat() {
         activeGenerationJob?.cancel()
         cancelVoiceRecording()
@@ -1186,6 +1205,18 @@ class ChatViewModel(
 
     fun setAutoSpeakReplies(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setAutoSpeakReplies(enabled) }
+    }
+
+    fun setAssistIncludeScreenshot(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setAssistIncludeScreenshot(enabled) }
+    }
+
+    fun setAssistIncludeScreenText(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setAssistIncludeScreenText(enabled) }
+    }
+
+    fun setAssistAutoSpeak(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.setAssistAutoSpeak(enabled) }
     }
 
     fun buildConversationExportMarkdown(

@@ -1,6 +1,8 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -44,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,7 +61,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.assist.AssistRoleHelper
 import com.example.data.AccentStyle
 import com.example.data.AiMode
 import com.example.data.AiPersona
@@ -101,12 +108,34 @@ fun SettingsScreen(
     onToggleShowMessageStats: (Boolean) -> Unit,
     onToggleAutoFollowUps: (Boolean) -> Unit,
     onToggleAutoSpeakReplies: (Boolean) -> Unit,
+    onToggleAssistScreenshot: (Boolean) -> Unit,
+    onToggleAssistScreenText: (Boolean) -> Unit,
+    onToggleAssistAutoSpeak: (Boolean) -> Unit,
     onClearAllChats: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
     val uiScale = LocalUiScale.current
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var assistantStatus by remember { mutableStateOf(AssistRoleHelper.getStatus(context)) }
+    val assistantRoleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        assistantStatus = AssistRoleHelper.getStatus(context)
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                assistantStatus = AssistRoleHelper.getStatus(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var instructionDraft by remember(settings.customInstructions) {
         mutableStateOf(settings.customInstructions)
@@ -647,6 +676,131 @@ fun SettingsScreen(
                     subtitle = "Automatically read completed replies aloud using Gemini Studio AI Voice",
                     checked = settings.autoSpeakReplies,
                     onCheckedChange = onToggleAutoSpeakReplies
+                )
+            }
+
+            SettingsSectionCard(
+                icon = AppIcons.ScreenAssist,
+                title = "System Assistant (Long-Press Home)"
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (assistantStatus.isDefaultAssistant) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (assistantStatus.isDefaultAssistant) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                        } else {
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (assistantStatus.isDefaultAssistant) {
+                                    Icons.Rounded.Check
+                                } else {
+                                    AppIcons.ScreenAssist
+                                },
+                                contentDescription = null,
+                                tint = if (assistantStatus.isDefaultAssistant) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (assistantStatus.isDefaultAssistant) {
+                                    "Mini Gemini is your Default Assistant"
+                                } else {
+                                    "Not set as Default Digital Assistant yet"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = "Long-press Home (or swipe from bottom corner) over any app so Mini Gemini sees your screen, grabs visible texts, summarizes, and translates live.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            assistantRoleLauncher.launch(
+                                AssistRoleHelper.createRequestDefaultAssistantIntent(context)
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_set_default_assistant_button")
+                    ) {
+                        Text(
+                            if (assistantStatus.isDefaultAssistant) "Change Assistant" else "Set as Default"
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                context.startActivity(AssistRoleHelper.createAssistantSettingsIntent())
+                            } catch (_: Exception) {
+                            }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_screen_access_button")
+                    ) {
+                        Text("Screen Access")
+                    }
+                }
+
+                Text(
+                    text = "Tip: In Android Default Assistant settings, make sure \"Use text from screen\" and \"Use screenshot\" are turned on.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                SettingsSwitchRow(
+                    title = "Capture screen image (Vision)",
+                    subtitle = "Send live screen snapshot to Gemini when activated over another app",
+                    checked = settings.assistIncludeScreenshot,
+                    onCheckedChange = onToggleAssistScreenshot
+                )
+
+                SettingsSwitchRow(
+                    title = "Read on-screen texts",
+                    subtitle = "Extract visible texts, URLs & labels so you can copy, translate, or ask",
+                    checked = settings.assistIncludeScreenText,
+                    onCheckedChange = onToggleAssistScreenText
+                )
+
+                SettingsSwitchRow(
+                    title = "Auto-speak overlay answers",
+                    subtitle = "Read Screen Assistant replies aloud automatically using Studio AI Voice",
+                    checked = settings.assistAutoSpeak,
+                    onCheckedChange = onToggleAssistAutoSpeak
                 )
             }
 

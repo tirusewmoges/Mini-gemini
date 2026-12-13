@@ -83,7 +83,10 @@ data class AppSettings(
     val responseLength: ResponseLength = ResponseLength.BALANCED,
     val customInstructions: String = "",
     val autoFollowUps: Boolean = true,
-    val autoSpeakReplies: Boolean = false
+    val autoSpeakReplies: Boolean = false,
+    val assistIncludeScreenshot: Boolean = true,
+    val assistIncludeScreenText: Boolean = true,
+    val assistAutoSpeak: Boolean = false
 )
 
 class AppSettingsRepository(context: Context) {
@@ -106,6 +109,9 @@ class AppSettingsRepository(context: Context) {
         val CUSTOM_INSTRUCTIONS = stringPreferencesKey("custom_instructions")
         val AUTO_FOLLOW_UPS = booleanPreferencesKey("auto_follow_ups")
         val AUTO_SPEAK_REPLIES = booleanPreferencesKey("auto_speak_replies")
+        val ASSIST_INCLUDE_SCREENSHOT = booleanPreferencesKey("assist_include_screenshot")
+        val ASSIST_INCLUDE_SCREEN_TEXT = booleanPreferencesKey("assist_include_screen_text")
+        val ASSIST_AUTO_SPEAK = booleanPreferencesKey("assist_auto_speak")
     }
 
     val settingsFlow: Flow<AppSettings> = appContext.dataStore.data
@@ -133,7 +139,10 @@ class AppSettingsRepository(context: Context) {
                 responseLength = ResponseLength.fromRaw(prefs[Keys.RESPONSE_LENGTH]),
                 customInstructions = prefs[Keys.CUSTOM_INSTRUCTIONS].orEmpty(),
                 autoFollowUps = prefs[Keys.AUTO_FOLLOW_UPS] ?: true,
-                autoSpeakReplies = prefs[Keys.AUTO_SPEAK_REPLIES] ?: false
+                autoSpeakReplies = prefs[Keys.AUTO_SPEAK_REPLIES] ?: false,
+                assistIncludeScreenshot = prefs[Keys.ASSIST_INCLUDE_SCREENSHOT] ?: true,
+                assistIncludeScreenText = prefs[Keys.ASSIST_INCLUDE_SCREEN_TEXT] ?: true,
+                assistAutoSpeak = prefs[Keys.ASSIST_AUTO_SPEAK] ?: false
             )
         }
 
@@ -201,5 +210,17 @@ class AppSettingsRepository(context: Context) {
 
     suspend fun setAutoSpeakReplies(enabled: Boolean) {
         appContext.dataStore.edit { it[Keys.AUTO_SPEAK_REPLIES] = enabled }
+    }
+
+    suspend fun setAssistIncludeScreenshot(enabled: Boolean) {
+        appContext.dataStore.edit { it[Keys.ASSIST_INCLUDE_SCREENSHOT] = enabled }
+    }
+
+    suspend fun setAssistIncludeScreenText(enabled: Boolean) {
+        appContext.dataStore.edit { it[Keys.ASSIST_INCLUDE_SCREEN_TEXT] = enabled }
+    }
+
+    suspend fun setAssistAutoSpeak(enabled: Boolean) {
+        appContext.dataStore.edit { it[Keys.ASSIST_AUTO_SPEAK] = enabled }
     }
 }

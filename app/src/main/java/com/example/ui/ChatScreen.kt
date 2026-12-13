@@ -107,7 +107,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.PendingAssistLaunch
 import com.example.R
+import com.example.assist.AssistRoleHelper
 import com.example.auth.signOut
 import com.example.data.AccentStyle
 import com.example.data.AiMode
@@ -127,6 +129,8 @@ import kotlinx.coroutines.withContext
 fun ChatScreen(
     viewModel: ChatViewModel,
     currentUser: FirebaseUser?,
+    pendingAssistLaunch: PendingAssistLaunch? = null,
+    onConsumeAssistLaunch: () -> Unit = {},
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -242,6 +246,26 @@ fun ChatScreen(
         } else {
             audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
+    }
+
+    LaunchedEffect(pendingAssistLaunch?.nonce) {
+        val launch = pendingAssistLaunch ?: return@LaunchedEffect
+        if (!launch.openConversationId.isNullOrBlank()) {
+            viewModel.openConversationById(launch.openConversationId)
+        }
+        if (launch.openCloudFiles) {
+            showCloudFilesSheet = true
+        }
+        if (launch.requestMicPermission) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+        onConsumeAssistLaunch()
     }
 
     val shareText: (String) -> Unit = { text ->
@@ -922,6 +946,10 @@ private fun ChatTopBar(
         ThemePreference.DARK -> true
         ThemePreference.LIGHT -> false
     }
+    val topBarContext = LocalContext.current
+    val assistantRoleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { }
 
     Surface(
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
@@ -1090,6 +1118,18 @@ private fun ChatTopBar(
                             onClick = {
                                 displayMenuExpanded = false
                                 onOpenAiOptions()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Screen Assistant (Home Key)") },
+                            leadingIcon = {
+                                Icon(AppIcons.ScreenAssist, contentDescription = null)
+                            },
+                            onClick = {
+                                displayMenuExpanded = false
+                                assistantRoleLauncher.launch(
+                                    AssistRoleHelper.createRequestDefaultAssistantIntent(topBarContext)
+                                )
                             }
                         )
                         DropdownMenuItem(

@@ -1,5 +1,7 @@
 package com.example.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -15,7 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -23,17 +27,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.assist.AssistRoleHelper
 import com.example.data.AccentStyle
 import com.example.data.AiPersona
 import com.example.data.AiVoice
@@ -76,6 +86,13 @@ fun AiOptionsSheet(
 ) {
     val uiScale = LocalUiScale.current
     val spacing = uiScale.spacingFactor
+    val context = LocalContext.current
+    var assistStatus by remember { mutableStateOf(AssistRoleHelper.getStatus(context)) }
+    val assistRoleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        assistStatus = AssistRoleHelper.getStatus(context)
+    }
     val isDarkPreview = when (settings.theme) {
         ThemePreference.SYSTEM -> isSystemInDarkTheme()
         ThemePreference.DARK -> true
@@ -392,6 +409,72 @@ fun AiOptionsSheet(
                     checked = settings.showMessageStats,
                     onCheckedChange = onToggleShowMessageStats
                 )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.ScreenAssist,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Long-Press Home Screen Assistant",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (assistStatus.isDefaultAssistant) {
+                                    "Active — sees screen image & on-screen texts"
+                                } else {
+                                    "Set Mini Gemini as default assistant to inspect any screen"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                assistRoleLauncher.launch(
+                                    AssistRoleHelper.createRequestDefaultAssistantIntent(context)
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("options_set_assistant_button")
+                        ) {
+                            Text(if (assistStatus.isDefaultAssistant) "Default ✓" else "Set Default")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    context.startActivity(AssistRoleHelper.createAssistantSettingsIntent())
+                                } catch (_: Exception) {
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Screen Access")
+                        }
+                    }
+                }
             }
 
             Row(

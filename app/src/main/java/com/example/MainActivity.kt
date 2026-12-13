@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -23,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.assist.AssistLaunchContracts
 import com.example.auth.AuthScreen
 import com.example.auth.authStateFlow
 import com.example.auth.configureAppCheck
@@ -41,12 +43,41 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 
+data class PendingAssistLaunch(
+    val nonce: Long = System.nanoTime(),
+    val openConversationId: String? = null,
+    val openCloudFiles: Boolean = false,
+    val requestMicPermission: Boolean = false
+)
+
 class MainActivity : ComponentActivity() {
+    private var pendingAssistLaunch by mutableStateOf<PendingAssistLaunch?>(null)
+
+    private fun parseAssistLaunchIntent(intent: Intent?): PendingAssistLaunch? {
+        intent ?: return null
+        val convId = intent.getStringExtra(AssistLaunchContracts.EXTRA_OPEN_CONVERSATION_ID)
+        val openCloud = intent.getBooleanExtra(AssistLaunchContracts.EXTRA_OPEN_CLOUD_FILES, false)
+        val requestMic = intent.getBooleanExtra(AssistLaunchContracts.EXTRA_REQUEST_MIC_PERMISSION, false)
+        if (convId.isNullOrBlank() && !openCloud && !requestMic) return null
+        return PendingAssistLaunch(
+            openConversationId = convId,
+            openCloudFiles = openCloud,
+            requestMicPermission = requestMic
+        )
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        parseAssistLaunchIntent(intent)?.let { pendingAssistLaunch = it }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // STEP 1: Configure App Check with launch intent before UI, ViewModels, or Firebase calls
         configureAppCheck(this, intent)
+        pendingAssistLaunch = parseAssistLaunchIntent(intent)
 
         // STEP 2: Enable edge-to-edge and render Auth-gated Compose navigation
         enableEdgeToEdge()
@@ -78,7 +109,11 @@ class MainActivity : ComponentActivity() {
                 uiScale = appSettings.uiScale,
                 accentStyle = appSettings.accentStyle
             ) {
-                AppNavigation(settingsRepository = settingsRepo)
+                AppNavigation(
+                    settingsRepository = settingsRepo,
+                    pendingAssistLaunch = pendingAssistLaunch,
+                    onConsumeAssistLaunch = { pendingAssistLaunch = null }
+                )
             }
         }
     }
@@ -87,6 +122,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AppNavigation(
     settingsRepository: AppSettingsRepository,
+    pendingAssistLaunch: PendingAssistLaunch? = null,
+    onConsumeAssistLaunch: () -> Unit = {},
     auth: FirebaseAuth = Firebase.auth
 ) {
     val currentUser by auth.authStateFlow()
@@ -146,6 +183,9 @@ fun AppNavigation(
                     onToggleShowMessageStats = viewModel::setShowMessageStats,
                     onToggleAutoFollowUps = viewModel::setAutoFollowUps,
                     onToggleAutoSpeakReplies = viewModel::setAutoSpeakReplies,
+                    onToggleAssistScreenshot = viewModel::setAssistIncludeScreenshot,
+                    onToggleAssistScreenText = viewModel::setAssistIncludeScreenText,
+                    onToggleAssistAutoSpeak = viewModel::setAssistAutoSpeak,
                     onClearAllChats = {
                         viewModel.clearAllConversations()
                         showSettings = false
@@ -160,6 +200,8 @@ fun AppNavigation(
                 ChatScreen(
                     viewModel = viewModel,
                     currentUser = user,
+                    pendingAssistLaunch = pendingAssistLaunch,
+                    onConsumeAssistLaunch = onConsumeAssistLaunch,
                     onOpenSettings = { showSettings = true }
                 )
             }
