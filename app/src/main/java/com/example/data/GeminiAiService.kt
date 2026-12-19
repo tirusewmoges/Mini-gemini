@@ -35,6 +35,7 @@ private const val TAG = "GeminiAiService"
 private const val PRIMARY_MODEL = "gemini-4-hydrogen"
 private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
 private const val IMAGE_GEN_MODEL = "gemini-nano-banana-2.1"
+private const val IMAGE_GEN_FALLBACK_MODEL = "gemini-3.1-flash-lite-image"
 private const val TTS_PRIMARY_MODEL = "gemini-3.8-flash-tts"
 private const val TTS_SECONDARY_MODEL = "gemini-3.8-flash-lite-tts"
 private const val TTS_TERTIARY_MODEL = "gemini-3.1-flash-tts-preview"
@@ -68,6 +69,80 @@ data class AiStreamChunk(
 )
 
 class GeminiAiService {
+
+    companion object {
+        private val RETRY_IN_REGEX = Regex(
+            "retry in\\s+(?:([0-9]+)h)?(?:([0-9]+)m)?(?:([0-9]+)(?:\\.[0-9]+)?s)?",
+            RegexOption.IGNORE_CASE
+        )
+
+        fun formatFriendlyAiError(throwable: Throwable?, fallback: String): String {
+            val raw = throwable?.localizedMessage
+                ?.takeIf { it.isNotBlank() }
+                ?: throwable?.message?.takeIf { it.isNotBlank() }
+                ?: fallback
+            return formatFriendlyAiErrorMessage(raw, fallback)
+        }
+
+        fun formatFriendlyAiErrorMessage(raw: String, fallback: String): String {
+            val cleanRaw = raw.trim()
+            if (cleanRaw.isEmpty()) return fallback
+            val lower = cleanRaw.lowercase()
+
+            val isQuotaOrLimit = "quota" in lower ||
+                "rate-limit" in lower ||
+                "rate limit" in lower ||
+                "resource_exhausted" in lower ||
+                "resource exhausted" in lower ||
+                "429" in lower
+
+            val isLimitZero = "limit: 0" in lower || "limit:0" in lower
+            val isImageModel = "nano-banana" in lower ||
+                "flash-lite-image" in lower ||
+                "pro-image" in lower ||
+                "image generation" in lower
+
+            if (isQuotaOrLimit) {
+                val retryHint = formatRetryHint(cleanRaw)
+                return when {
+                    isLimitZero && isImageModel ->
+                        "Image generation requires Firebase Blaze (pay-as-you-go) billing for this project — it isn't available on the Free Tier (limit: 0). Switch back to Chat mode to keep chatting for free."
+                    isLimitZero ->
+                        "This model's Free Tier quota is 0 for this Firebase project. Check your Firebase billing plan or switch back to Chat mode."
+                    isImageModel ->
+                        "Image generation quota reached. ${retryHint ?: "Try again later"} or switch back to Chat mode."
+                    else ->
+                        "Gemini quota reached. ${retryHint ?: "Please wait a moment and try again."}"
+                }
+            }
+
+            if ("app check" in lower || "appcheck" in lower || "too many attempts" in lower) {
+                return cleanRaw.lineSequence().firstOrNull()?.take(220) ?: fallback
+            }
+
+            val stripped = cleanRaw
+                .replace(Regex("https?://\\S+"), "")
+                .replace(Regex("\\*\\s*Quota exceeded[^\\n]*"), "")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (stripped.isEmpty()) return fallback
+            return if (stripped.length > 220) stripped.take(217).trimEnd() + "…" else stripped
+        }
+
+        private fun formatRetryHint(raw: String): String? {
+            val match = RETRY_IN_REGEX.find(raw) ?: return null
+            val hours = match.groupValues.getOrNull(1)?.toIntOrNull() ?: 0
+            val mins = match.groupValues.getOrNull(2)?.toIntOrNull() ?: 0
+            val secs = match.groupValues.getOrNull(3)?.toIntOrNull() ?: 0
+            return when {
+                hours > 0 && mins > 0 -> "Try again in about ${hours}h ${mins}m"
+                hours > 0 -> "Try again in about ${hours}h"
+                mins > 0 -> "Try again in about ${mins}m"
+                secs > 0 -> "Try again in about ${secs}s"
+                else -> null
+            }
+        }
+    }
 
     private fun systemInstructionFor(
         mode: AiMode,
@@ -158,6 +233,15 @@ class GeminiAiService {
     private val imageGenModel by lazy {
         Firebase.ai.generativeModel(
             modelName = IMAGE_GEN_MODEL,
+            generationConfig = generationConfig {
+                responseModalities = listOf(ResponseModality.IMAGE)
+            }
+        )
+    }
+
+    private val imageGenFallbackModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = IMAGE_GEN_FALLBACK_MODEL,
             generationConfig = generationConfig {
                 responseModalities = listOf(ResponseModality.IMAGE)
             }
@@ -318,31 +402,69 @@ class GeminiAiService {
         } else {
             prompt
         }
-        val response = withTimeout(IMAGE_GEN_TIMEOUT_MS) {
-            if (inputBitmap != null) {
-                imageGenModel.generateContent(
-                    content("user") {
-                        image(inputBitmap)
-                        text(styledPrompt)
-                    }
+
+        suspend fun runImageCall(model: GenerativeModel, modelName: String): GeneratedImageResult {
+            val response = withTimeout(IMAGE_GEN_TIMEOUT_MS) {
+                if (inputBitmap != null) {
+                    model.generateContent(
+                        content("user") {
+                            image(inputBitmap)
+                            text(styledPrompt)
+                        }
+                    )
+                } else {
+                    model.generateContent(styledPrompt)
+                }
+            }
+            val parts = response.candidates.firstOrNull()?.content?.parts.orEmpty()
+            val imagePart = parts.filterIsInstance<ImagePart>().firstOrNull()
+            val bitmap = imagePart?.image
+                ?: throw IllegalStateException("No image was returned by $modelName.")
+            val textNote = parts.filterIsInstance<TextPart>()
+                .joinToString("\n") { it.text }
+                .trim()
+            val caption = textNote.ifBlank { "Generated picture for: \"${prompt.take(120)}\"" }
+            return GeneratedImageResult(
+                bitmap = bitmap,
+                caption = caption,
+                modelUsed = modelName
+            )
+        }
+
+        return try {
+            runImageCall(imageGenModel, IMAGE_GEN_MODEL)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (primaryErr: Exception) {
+            val shouldTryFallback = primaryErr is QuotaExceededException ||
+                isTransientAiFailure(primaryErr)
+            if (!shouldTryFallback) {
+                throw IllegalStateException(
+                    formatFriendlyAiError(primaryErr, "Could not generate image."),
+                    primaryErr
                 )
-            } else {
-                imageGenModel.generateContent(styledPrompt)
+            }
+            Log.w(TAG, "Primary image model $IMAGE_GEN_MODEL hit quota/transient error; trying $IMAGE_GEN_FALLBACK_MODEL")
+            try {
+                runImageCall(imageGenFallbackModel, IMAGE_GEN_FALLBACK_MODEL)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (fallbackErr: Exception) {
+                Log.w(TAG, "Fallback image model $IMAGE_GEN_FALLBACK_MODEL also failed: ${fallbackErr.message}")
+                val raw = buildString {
+                    append(primaryErr.localizedMessage ?: primaryErr.message.orEmpty())
+                    append(' ')
+                    append(fallbackErr.localizedMessage ?: fallbackErr.message.orEmpty())
+                }
+                throw IllegalStateException(
+                    formatFriendlyAiErrorMessage(
+                        raw,
+                        "Image generation is unavailable right now. Switch back to Chat mode to continue."
+                    ),
+                    primaryErr
+                )
             }
         }
-        val parts = response.candidates.firstOrNull()?.content?.parts.orEmpty()
-        val imagePart = parts.filterIsInstance<ImagePart>().firstOrNull()
-        val bitmap = imagePart?.image
-            ?: throw IllegalStateException("No image was returned by Gemini Nano Banana 2.1.")
-        val textNote = parts.filterIsInstance<TextPart>()
-            .joinToString("\n") { it.text }
-            .trim()
-        val caption = textNote.ifBlank { "Generated picture for: \"${prompt.take(120)}\"" }
-        return GeneratedImageResult(
-            bitmap = bitmap,
-            caption = caption,
-            modelUsed = IMAGE_GEN_MODEL
-        )
     }
 
     suspend fun enhancePrompt(draft: String, mode: AiMode): String {

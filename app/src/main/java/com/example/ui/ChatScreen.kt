@@ -114,12 +114,15 @@ import com.example.auth.signOut
 import com.example.data.AccentStyle
 import com.example.data.AiMode
 import com.example.data.ChatMessage
+import com.example.data.ChatPdfExporter
 import com.example.data.MediaStorageHelper
 import com.example.data.ThemePreference
 import com.example.data.UiScale
 import com.example.ui.theme.LocalUiScale
 import com.example.ui.theme.colorSchemeFor
 import com.google.firebase.auth.FirebaseUser
+import java.io.File
+import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -151,11 +154,15 @@ fun ChatScreen(
     var showAiOptionsSheet by remember { mutableStateOf(false) }
     var showAppCheckSheet by remember { mutableStateOf(false) }
     var showAppUpdateSheet by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var isExportingPdf by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
     var pendingBitmapToSave by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
 
     LaunchedEffect(viewModel) {
         viewModel.transcribedVoiceEvents.collect { spoken ->
@@ -221,6 +228,57 @@ fun ChatScreen(
                     if (ok) "Picture saved." else "Could not save picture."
                 )
             }
+        }
+    }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val capturedUri = pendingCameraUri
+        val capturedFile = pendingCameraFile
+        pendingCameraUri = null
+        pendingCameraFile = null
+        if (success && capturedUri != null) {
+            viewModel.attachImageFromUri(capturedUri)
+        } else {
+            capturedFile?.delete()
+        }
+    }
+
+    val startCameraCaptureInternal: () -> Unit = {
+        val pair = MediaStorageHelper.createCameraCaptureUri(context)
+        if (pair != null) {
+            pendingCameraUri = pair.first
+            pendingCameraFile = pair.second
+            takePictureLauncher.launch(pair.first)
+        } else {
+            scope.launch {
+                snackbarHostState.showSnackbar("Could not prepare camera capture.")
+            }
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startCameraCaptureInternal()
+        } else {
+            scope.launch {
+                snackbarHostState.showSnackbar("Camera permission is needed to take a photo.")
+            }
+        }
+    }
+
+    val launchCameraCapture: () -> Unit = {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            startCameraCaptureInternal()
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -309,7 +367,81 @@ fun ChatScreen(
         ?.firstOrNull { it.id == activeConversationId }
         ?.title
         .orEmpty()
-    val exportActiveChat: () -> Unit = {
+
+    val savePdfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        if (uri != null && currentMessages.isNotEmpty()) {
+            scope.launch {
+                isExportingPdf = true
+                try {
+                    val bitmaps = viewModel.resolveBitmapsForExport(currentMessages)
+                    val result = withContext(Dispatchers.IO) {
+                        ChatPdfExporter.exportToUri(
+                            context = context,
+                            destinationUri = uri,
+                            conversationTitle = activeTitle,
+                            messages = currentMessages,
+                            bitmapsByMessageId = bitmaps
+                        )
+                    }
+                    result.onSuccess {
+                        val picNote = if (bitmaps.isNotEmpty()) " (${bitmaps.size} picture(s) embedded)" else ""
+                        snackbarHostState.showSnackbar("PDF saved$picNote.")
+                    }.onFailure { err ->
+                        snackbarHostState.showSnackbar(err.localizedMessage ?: "Failed to export PDF.")
+                    }
+                } finally {
+                    isExportingPdf = false
+                }
+            }
+        }
+    }
+
+    val saveActiveChatPdf: () -> Unit = {
+        if (currentMessages.isNotEmpty()) {
+            val safeSlug = activeTitle
+                .replace(Regex("[^A-Za-z0-9_-]+"), "_")
+                .trim('_')
+                .take(28)
+                .ifBlank { "mini_gemini_chat" }
+            savePdfLauncher.launch("${safeSlug}_${System.currentTimeMillis()}.pdf")
+        }
+    }
+
+    val shareActiveChatPdf: () -> Unit = {
+        if (currentMessages.isNotEmpty()) {
+            scope.launch {
+                isExportingPdf = true
+                try {
+                    val bitmaps = viewModel.resolveBitmapsForExport(currentMessages)
+                    val result = withContext(Dispatchers.IO) {
+                        ChatPdfExporter.createSharePdfUri(
+                            context = context,
+                            conversationTitle = activeTitle,
+                            messages = currentMessages,
+                            bitmapsByMessageId = bitmaps
+                        )
+                    }
+                    result.onSuccess { pdfUri ->
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/pdf"
+                            putExtra(Intent.EXTRA_SUBJECT, activeTitle.ifBlank { "Mini Gemini Chat" })
+                            putExtra(Intent.EXTRA_STREAM, pdfUri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(sendIntent, "Share chat PDF"))
+                    }.onFailure { err ->
+                        snackbarHostState.showSnackbar(err.localizedMessage ?: "Failed to create PDF.")
+                    }
+                } finally {
+                    isExportingPdf = false
+                }
+            }
+        }
+    }
+
+    val shareActiveChatMarkdown: () -> Unit = {
         if (currentMessages.isNotEmpty()) {
             val markdown = viewModel.buildConversationExportMarkdown(activeTitle, currentMessages)
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -318,6 +450,12 @@ fun ChatScreen(
                 putExtra(Intent.EXTRA_TEXT, markdown)
             }
             context.startActivity(Intent.createChooser(sendIntent, "Export conversation"))
+        }
+    }
+
+    val openExportOptions: () -> Unit = {
+        if (currentMessages.isNotEmpty()) {
+            showExportDialog = true
         }
     }
 
@@ -370,7 +508,8 @@ fun ChatScreen(
                     onOpenPromptToolkit = { showPromptToolkit = true },
                     onOpenAiOptions = { showAiOptionsSheet = true },
                     canExportChat = currentMessages.isNotEmpty(),
-                    onExportChat = exportActiveChat,
+                    onExportChat = openExportOptions,
+                    onExportChatPdf = saveActiveChatPdf,
                     messagesState = messagesState,
                     composerState = composerState,
                     promptDraft = promptDraft,
@@ -386,6 +525,7 @@ fun ChatScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
+                    onCapturePhoto = launchCameraCapture,
                     onPickFile = {
                         filePickerLauncher.launch(
                             arrayOf(
@@ -488,7 +628,8 @@ fun ChatScreen(
                     onOpenPromptToolkit = { showPromptToolkit = true },
                     onOpenAiOptions = { showAiOptionsSheet = true },
                     canExportChat = currentMessages.isNotEmpty(),
-                    onExportChat = exportActiveChat,
+                    onExportChat = openExportOptions,
+                    onExportChatPdf = saveActiveChatPdf,
                     messagesState = messagesState,
                     composerState = composerState,
                     promptDraft = promptDraft,
@@ -504,6 +645,7 @@ fun ChatScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
+                    onCapturePhoto = launchCameraCapture,
                     onPickFile = {
                         filePickerLauncher.launch(
                             arrayOf(
@@ -641,6 +783,86 @@ fun ChatScreen(
         )
     }
 
+    if (showExportDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isExportingPdf) showExportDialog = false },
+            title = { Text("Export chat history") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val pictureCount = currentMessages.count { it.hasImage }
+                    Text(
+                        text = if (pictureCount > 0) {
+                            "Includes ${currentMessages.size} messages and up to $pictureCount attached/generated picture(s) cached on this device."
+                        } else {
+                            "Export ${currentMessages.size} messages as a formatted document."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            showExportDialog = false
+                            saveActiveChatPdf()
+                        },
+                        enabled = !isExportingPdf,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("export_save_pdf_button")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.PictureAsPdf,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.save_pdf))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showExportDialog = false
+                            shareActiveChatPdf()
+                        },
+                        enabled = !isExportingPdf,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("export_share_pdf_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.share_pdf))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showExportDialog = false
+                            shareActiveChatMarkdown()
+                        },
+                        enabled = !isExportingPdf,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("export_share_markdown_button")
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Description,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.export_markdown))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showExportDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+
     if (showAccountDialog) {
         AccountDialog(
             user = currentUser,
@@ -677,6 +899,7 @@ private fun ChatMainPane(
     onOpenAiOptions: () -> Unit,
     canExportChat: Boolean,
     onExportChat: () -> Unit,
+    onExportChatPdf: () -> Unit,
     messagesState: UiState<List<ChatMessage>>,
     composerState: ChatComposerState,
     promptDraft: String,
@@ -685,6 +908,7 @@ private fun ChatMainPane(
     onEnhancePrompt: () -> Unit,
     onStopGenerating: () -> Unit,
     onPickImage: () -> Unit,
+    onCapturePhoto: () -> Unit,
     onPickFile: () -> Unit,
     onStartVoiceRecording: () -> Unit,
     onCancelVoiceRecording: () -> Unit,
@@ -738,6 +962,7 @@ private fun ChatMainPane(
                 onOpenAppCheckSetup = onOpenAppCheckSetup,
                 onOpenAppUpdater = onOpenAppUpdater,
                 onExportChat = onExportChat,
+                onExportChatPdf = onExportChatPdf,
                 onOpenSettings = onOpenSettings,
                 onAccountClick = onAccountClick
             )
@@ -753,6 +978,7 @@ private fun ChatMainPane(
                 onOpenAiOptions = onOpenAiOptions,
                 onEnhancePrompt = onEnhancePrompt,
                 onPickImage = onPickImage,
+                onCapturePhoto = onCapturePhoto,
                 onPickFile = onPickFile,
                 onStartVoiceRecording = onStartVoiceRecording,
                 onCancelVoiceRecording = onCancelVoiceRecording,
@@ -794,55 +1020,90 @@ private fun ChatMainPane(
             ) {
                 AnimatedVisibility(visible = composerState.aiError != null) {
                     val errorMsg = composerState.aiError.orEmpty()
+                    val isImageOrQuotaError = composerState.selectedMode == AiMode.IMAGE ||
+                        errorMsg.contains("chat mode", ignoreCase = true) ||
+                        errorMsg.contains("image generation", ignoreCase = true) ||
+                        errorMsg.contains("quota", ignoreCase = true)
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(max = 176.dp)
                             .padding(horizontal = 16.dp, vertical = 6.dp),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.errorContainer
                         ),
                         shape = MaterialTheme.shapes.medium
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = AppIcons.ErrorOutline,
-                                contentDescription = "Error",
-                                tint = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            Text(
-                                text = errorMsg,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (errorMsg.contains("app check", ignoreCase = true) ||
-                                errorMsg.contains("uuid", ignoreCase = true)
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                TextButton(
-                                    onClick = onOpenAppCheckSetup,
-                                    modifier = Modifier.testTag("error_appcheck_setup_button")
+                                Icon(
+                                    imageVector = AppIcons.ErrorOutline,
+                                    contentDescription = "Error",
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(top = 2.dp)
+                                )
+                                Text(
+                                    text = errorMsg,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(max = 96.dp)
+                                        .verticalScroll(rememberScrollState())
+                                )
+                                IconButton(
+                                    onClick = onDismissError,
+                                    modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
-                                    Text(
-                                        text = "Fix UUID",
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        fontWeight = FontWeight.SemiBold
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Dismiss error",
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(16.dp)
                                     )
                                 }
                             }
-                            IconButton(
-                                onClick = onDismissError,
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Dismiss error",
-                                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                            val showAppCheckFix = errorMsg.contains("app check", ignoreCase = true) ||
+                                errorMsg.contains("uuid", ignoreCase = true)
+                            if (showAppCheckFix || isImageOrQuotaError) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End
+                                ) {
+                                    if (isImageOrQuotaError) {
+                                        TextButton(
+                                            onClick = {
+                                                onSelectMode(AiMode.CHAT)
+                                                onDismissError()
+                                            },
+                                            modifier = Modifier.testTag("error_switch_chat_button")
+                                        ) {
+                                            Text(
+                                                text = "Switch to Chat",
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                    if (showAppCheckFix) {
+                                        TextButton(
+                                            onClick = onOpenAppCheckSetup,
+                                            modifier = Modifier.testTag("error_appcheck_setup_button")
+                                        ) {
+                                            Text(
+                                                text = "Fix UUID",
+                                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -936,6 +1197,7 @@ private fun ChatTopBar(
     onOpenAppCheckSetup: () -> Unit,
     onOpenAppUpdater: () -> Unit,
     onExportChat: () -> Unit,
+    onExportChatPdf: () -> Unit,
     onOpenSettings: () -> Unit,
     onAccountClick: () -> Unit
 ) {
@@ -1153,6 +1415,16 @@ private fun ChatTopBar(
                             }
                         )
                         if (canExportChat) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.export_pdf)) },
+                                leadingIcon = {
+                                    Icon(AppIcons.PictureAsPdf, contentDescription = null)
+                                },
+                                onClick = {
+                                    displayMenuExpanded = false
+                                    onExportChatPdf()
+                                }
+                            )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.export_chat)) },
                                 leadingIcon = {

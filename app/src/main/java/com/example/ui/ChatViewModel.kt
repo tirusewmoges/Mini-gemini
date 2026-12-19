@@ -996,14 +996,14 @@ class ChatViewModel(
     }
 
     private fun formatAiError(e: Exception, fallback: String): String {
-        val raw = e.localizedMessage ?: fallback
-        return if ((raw.contains("app check", ignoreCase = true) ||
-                raw.contains("appcheck", ignoreCase = true)) &&
-            !raw.contains(AppCheckDiagnostics.activeProvider, ignoreCase = true)
+        val friendly = GeminiAiService.formatFriendlyAiError(e, fallback)
+        return if ((friendly.contains("app check", ignoreCase = true) ||
+                friendly.contains("appcheck", ignoreCase = true)) &&
+            !friendly.contains(AppCheckDiagnostics.activeProvider, ignoreCase = true)
         ) {
-            "$raw (${AppCheckDiagnostics.activeProvider})"
+            "$friendly (${AppCheckDiagnostics.activeProvider})"
         } else {
-            raw
+            friendly
         }
     }
 
@@ -1217,6 +1217,25 @@ class ChatViewModel(
 
     fun setAssistAutoSpeak(enabled: Boolean) {
         viewModelScope.launch { settingsRepository.setAssistAutoSpeak(enabled) }
+    }
+
+    suspend fun resolveBitmapsForExport(messages: List<ChatMessage>): Map<String, Bitmap> {
+        val inMemory = _composerState.value.sessionImagesByMessageId
+        return withContext(Dispatchers.IO) {
+            buildMap {
+                for (msg in messages) {
+                    if (msg.id.isBlank()) continue
+                    val cached = inMemory[msg.id]
+                    if (cached != null) {
+                        put(msg.id, cached)
+                    } else if (msg.hasImage) {
+                        MediaStorageHelper.loadChatBitmapLocally(appContext, msg.id)?.let {
+                            put(msg.id, it)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fun buildConversationExportMarkdown(

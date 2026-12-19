@@ -43,4 +43,9 @@
     <string name="studio_voice">AI Studio voice</string>
     <string name="screen_assistant">Screen Assistant</string>
     <string name="set_default_assistant">Set as Default Assistant</string>
+    <string name="capture_photo">Take photo</string>
+    <string name="export_pdf">Export as PDF</string>
+    <string name="save_pdf">Save PDF (with pictures)</string>
+    <string name="share_pdf">Share PDF (with pictures)</string>
+    <string name="export_markdown">Share Markdown text</string>
 </resources>

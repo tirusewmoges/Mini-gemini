@@ -9,4 +9,10 @@
     <cache-path
         name="apk_updates"
         path="apk_updates/" />
+    <cache-path
+        name="camera_captures"
+        path="camera_captures/" />
+    <cache-path
+        name="exported_pdfs"
+        path="exported_pdfs/" />
 </paths>

@@ -651,7 +651,7 @@ fun AssistOverlayUi(
                             )
                             IconButton(
                                 onClick = onClearStatus,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
@@ -688,7 +688,7 @@ fun AssistOverlayUi(
                             )
                             IconButton(
                                 onClick = onDismissError,
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
@@ -727,11 +727,32 @@ fun AssistOverlayUi(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary
                                 )
-                                if (state.isGenerating) {
-                                    CircularProgressIndicator(
+                                when {
+                                    state.isGenerating -> CircularProgressIndicator(
                                         modifier = Modifier.size(15.dp),
                                         strokeWidth = 2.dp
                                     )
+                                    state.isSavingHistory -> Text(
+                                        text = "Saving to history…",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    state.savedToHistory -> Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(13.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            text = "Saved to history",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
 
@@ -910,31 +931,34 @@ fun AssistOverlayUi(
                             } else {
                                 val canSend = state.promptDraft.isNotBlank() ||
                                     screen.hasVisual || screen.hasAnyText
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (canSend) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceVariant
-                                    }
+                                IconButton(
+                                    onClick = { onAskPrompt(state.promptDraft) },
+                                    enabled = canSend,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("assist_send_button")
                                 ) {
-                                    IconButton(
-                                        onClick = { onAskPrompt(state.promptDraft) },
-                                        enabled = canSend,
-                                        modifier = Modifier
-                                            .size(42.dp)
-                                            .testTag("assist_send_button")
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (canSend) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant
+                                        },
+                                        modifier = Modifier.size(40.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                                            contentDescription = "Ask Mini Gemini",
-                                            tint = if (canSend) {
-                                                MaterialTheme.colorScheme.onPrimary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                                contentDescription = "Ask Mini Gemini",
+                                                tint = if (canSend) {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

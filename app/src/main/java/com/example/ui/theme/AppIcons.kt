@@ -1275,6 +1275,86 @@ object AppIcons {
         }
     }
 
+    val PhotoCamera: ImageVector by lazy {
+        vector("PhotoCamera") {
+            moveTo(9f, 2f)
+            lineTo(7.17f, 4f)
+            horizontalLineTo(4f)
+            curveTo(2.9f, 4f, 2f, 4.9f, 2f, 6f)
+            verticalLineTo(18f)
+            curveTo(2f, 19.1f, 2.9f, 20f, 4f, 20f)
+            horizontalLineTo(20f)
+            curveTo(21.1f, 20f, 22f, 19.1f, 22f, 18f)
+            verticalLineTo(6f)
+            curveTo(22f, 4.9f, 21.1f, 4f, 20f, 4f)
+            horizontalLineTo(16.83f)
+            lineTo(15f, 2f)
+            close()
+            moveTo(12f, 17f)
+            curveTo(9.24f, 17f, 7f, 14.76f, 7f, 12f)
+            curveTo(7f, 9.24f, 9.24f, 7f, 12f, 7f)
+            curveTo(14.76f, 7f, 17f, 9.24f, 17f, 12f)
+            curveTo(17f, 14.76f, 14.76f, 17f, 12f, 17f)
+            close()
+            moveTo(12f, 9f)
+            curveTo(10.34f, 9f, 9f, 10.34f, 9f, 12f)
+            curveTo(9f, 13.66f, 10.34f, 15f, 12f, 15f)
+            curveTo(13.66f, 15f, 15f, 13.66f, 15f, 12f)
+            curveTo(15f, 10.34f, 13.66f, 9f, 12f, 9f)
+            close()
+        }
+    }
+
+    val PictureAsPdf: ImageVector by lazy {
+        vector("PictureAsPdf") {
+            moveTo(20f, 2f)
+            horizontalLineTo(8f)
+            curveTo(6.9f, 2f, 6f, 2.9f, 6f, 4f)
+            verticalLineTo(16f)
+            curveTo(6f, 17.1f, 6.9f, 18f, 8f, 18f)
+            horizontalLineTo(20f)
+            curveTo(21.1f, 18f, 22f, 17.1f, 22f, 16f)
+            verticalLineTo(4f)
+            curveTo(22f, 2.9f, 21.1f, 2f, 20f, 2f)
+            close()
+            moveTo(11.5f, 9.5f)
+            curveTo(11.5f, 10.33f, 10.83f, 11f, 10f, 11f)
+            horizontalLineTo(9f)
+            verticalLineTo(13f)
+            horizontalLineTo(7.5f)
+            verticalLineTo(7f)
+            horizontalLineTo(10f)
+            curveTo(10.83f, 7f, 11.5f, 7.67f, 11.5f, 8.5f)
+            close()
+            moveTo(16.5f, 11.5f)
+            curveTo(16.5f, 12.33f, 15.83f, 13f, 15f, 13f)
+            horizontalLineTo(12.5f)
+            verticalLineTo(7f)
+            horizontalLineTo(15f)
+            curveTo(15.83f, 7f, 16.5f, 7.67f, 16.5f, 8.5f)
+            close()
+            moveTo(20.5f, 8.5f)
+            horizontalLineTo(19f)
+            verticalLineTo(9.5f)
+            horizontalLineTo(20.5f)
+            verticalLineTo(11f)
+            horizontalLineTo(19f)
+            verticalLineTo(13f)
+            horizontalLineTo(17.5f)
+            verticalLineTo(7f)
+            horizontalLineTo(20.5f)
+            close()
+            moveTo(4f, 6f)
+            horizontalLineTo(2f)
+            verticalLineTo(20f)
+            curveTo(2f, 21.1f, 2.9f, 22f, 4f, 22f)
+            horizontalLineTo(18f)
+            verticalLineTo(20f)
+            horizontalLineTo(4f)
+            close()
+        }
+    }
+
     private fun vector(
         name: String,
         block: PathBuilder.() -> Unit

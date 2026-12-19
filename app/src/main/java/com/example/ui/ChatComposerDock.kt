@@ -70,6 +70,7 @@ fun ChatComposerDock(
     onOpenAiOptions: () -> Unit,
     onEnhancePrompt: () -> Unit,
     onPickImage: () -> Unit,
+    onCapturePhoto: () -> Unit,
     onPickFile: () -> Unit,
     onStartVoiceRecording: () -> Unit,
     onCancelVoiceRecording: () -> Unit,
@@ -316,7 +317,22 @@ fun ChatComposerDock(
                                 imageVector = AppIcons.AddPhotoAlternate,
                                 contentDescription = stringResource(R.string.attach_image),
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size((22f * spacingFactor.coerceIn(0.88f, 1.2f)).dp)
+                                modifier = Modifier.size((20f * spacingFactor.coerceIn(0.88f, 1.2f)).dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onCapturePhoto,
+                            enabled = !composerState.isGenerating && !composerState.isTranscribingVoice,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("capture_camera_button")
+                        ) {
+                            Icon(
+                                imageVector = AppIcons.PhotoCamera,
+                                contentDescription = stringResource(R.string.capture_photo),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size((20f * spacingFactor.coerceIn(0.88f, 1.2f)).dp)
                             )
                         }
 
@@ -331,7 +347,7 @@ fun ChatComposerDock(
                                 imageVector = AppIcons.AttachFile,
                                 contentDescription = stringResource(R.string.attach_file),
                                 tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size((22f * spacingFactor.coerceIn(0.88f, 1.2f)).dp)
+                                modifier = Modifier.size((20f * spacingFactor.coerceIn(0.88f, 1.2f)).dp)
                             )
                         }
 

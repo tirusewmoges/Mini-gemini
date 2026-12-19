@@ -3,6 +3,8 @@ package com.example.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
@@ -17,6 +19,7 @@ private const val MAX_INLINE_BYTES = 18L * 1024L * 1024L
 private const val MAX_TEXT_CHARS = 120_000
 private const val CHAT_MEDIA_DIR = "chat_media"
 private const val SHARED_IMAGES_DIR = "shared_images"
+private const val CAMERA_CAPTURES_DIR = "camera_captures"
 
 private val TEXT_EXTENSIONS = setOf(
     "txt", "md", "markdown", "json", "csv", "tsv", "xml", "html", "htm",
@@ -50,7 +53,7 @@ object MediaStorageHelper {
                 1f,
                 maxDim.toFloat() / maxOf(decoded.width, decoded.height).toFloat()
             )
-            if (scale < 1f) {
+            val scaled = if (scale < 1f) {
                 val targetW = (decoded.width * scale).toInt().coerceAtLeast(1)
                 val targetH = (decoded.height * scale).toInt().coerceAtLeast(1)
                 Bitmap.createScaledBitmap(decoded, targetW, targetH, true).also {
@@ -59,9 +62,37 @@ object MediaStorageHelper {
             } else {
                 decoded
             }
+            applyExifRotation(context, uri, scaled)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to decode bitmap from URI", e)
             null
+        }
+    }
+
+    private fun applyExifRotation(context: Context, uri: Uri, bitmap: Bitmap): Bitmap {
+        val orientation = try {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        } catch (_: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+        val degrees = when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> return bitmap
+        }
+        return try {
+            val matrix = Matrix().apply { postRotate(degrees) }
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true).also {
+                if (it !== bitmap) bitmap.recycle()
+            }
+        } catch (_: Exception) {
+            bitmap
         }
     }
 
@@ -233,6 +264,25 @@ object MediaStorageHelper {
             )
         } catch (e: Exception) {
             Log.e(TAG, "Failed to create shareable image URI", e)
+            null
+        }
+    }
+
+    fun createCameraCaptureUri(context: Context): Pair<Uri, File>? {
+        return try {
+            val dir = File(context.cacheDir, CAMERA_CAPTURES_DIR).apply { mkdirs() }
+            val file = File(dir, "capture_${System.currentTimeMillis()}.jpg")
+            if (!file.exists()) {
+                file.createNewFile()
+            }
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file
+            )
+            uri to file
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to create camera capture URI", e)
             null
         }
     }

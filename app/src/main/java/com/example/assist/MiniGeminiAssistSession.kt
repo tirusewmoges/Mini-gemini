@@ -38,6 +38,7 @@ import com.example.data.CloudFileRepository
 import com.example.data.GeminiAiService
 import com.example.data.GeminiAudioPlayer
 import com.example.data.InAppVoiceRecorder
+import com.example.data.MediaStorageHelper
 import com.example.data.OutputLanguage
 import com.example.data.ThemePreference
 import com.example.ui.theme.MiniGeminiTheme
@@ -59,6 +60,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val TAG = "MiniGeminiAssistSess"
 
@@ -86,6 +88,8 @@ data class AssistOverlayState(
     val isSynthesizingSpeech: Boolean = false,
     val isSavingCloud: Boolean = false,
     val isOpeningInApp: Boolean = false,
+    val savedToHistory: Boolean = false,
+    val isSavingHistory: Boolean = false,
     val showTextInspector: Boolean = false,
     val showScreenshotZoom: Boolean = false
 )
@@ -152,6 +156,8 @@ class MiniGeminiAssistSession(context: Context) : VoiceInteractionSession(contex
     val uiState: StateFlow<AssistOverlayState> = _uiState.asStateFlow()
 
     private var activeQueryJob: Job? = null
+    private var activeSaveJob: Job? = null
+    private var activeSavedConversationId: String? = null
     private var voiceTimerJob: Job? = null
     private var speechJob: Job? = null
 
@@ -265,6 +271,8 @@ class MiniGeminiAssistSession(context: Context) : VoiceInteractionSession(contex
         }
 
         activeQueryJob?.cancel()
+        activeSaveJob = null
+        activeSavedConversationId = null
         stopAudioAndVoice()
 
         _uiState.value = AssistOverlayState(
@@ -428,6 +436,7 @@ class MiniGeminiAssistSession(context: Context) : VoiceInteractionSession(contex
                     answerText = "",
                     modelUsed = null,
                     isGenerating = true,
+                    savedToHistory = false,
                     errorMessage = null,
                     statusNotice = null
                 )
@@ -469,8 +478,20 @@ class MiniGeminiAssistSession(context: Context) : VoiceInteractionSession(contex
                     )
                 }
 
-                if (finalAnswer.isNotBlank() && _uiState.value.autoSpeakAnswer) {
-                    speakText(finalAnswer)
+                if (finalAnswer.isNotBlank()) {
+                    val contextSnapshot = _uiState.value.screenContext
+                    activeSaveJob = sessionScope.launch {
+                        persistAssistTurn(
+                            question = effectiveQuestion,
+                            answer = finalAnswer,
+                            modelUsed = usedModel,
+                            screenshot = activeShot,
+                            screenContext = contextSnapshot
+                        )
+                    }
+                    if (_uiState.value.autoSpeakAnswer) {
+                        speakText(finalAnswer)
+                    }
                 }
             } catch (e: TimeoutCancellationException) {
                 _uiState.update {
@@ -486,7 +507,10 @@ class MiniGeminiAssistSession(context: Context) : VoiceInteractionSession(contex
                 _uiState.update {
                     it.copy(
                         isGenerating = false,
-                        errorMessage = e.localizedMessage ?: "Failed to analyze screen."
+                        errorMessage = GeminiAiService.formatFriendlyAiError(
+                            e,
+                            "Failed to analyze screen."
+                        )
                     )
                 }
             }
@@ -751,9 +775,85 @@ class MiniGeminiAssistSession(context: Context) : VoiceInteractionSession(contex
         }
     }
 
+    private suspend fun persistAssistTurn(
+        question: String,
+        answer: String,
+        modelUsed: String?,
+        screenshot: Bitmap?,
+        screenContext: ExtractedScreenContext
+    ): String? {
+        val uid = try {
+            Firebase.auth.currentUser?.uid
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        if (answer.isBlank()) return null
+
+        _uiState.update { it.copy(isSavingHistory = true) }
+        return try {
+            val label = screenContext.appLabel?.takeIf { it.isNotBlank() } ?: "Screen"
+            val existingConvId = activeSavedConversationId
+            val convId = existingConvId ?: run {
+                val questionSnippet = question.replace('\n', ' ').trim().take(36)
+                val title = if (questionSnippet.isNotBlank()) {
+                    "Assist ($label): $questionSnippet".take(80)
+                } else {
+                    "Assist: $label".take(80)
+                }
+                chatRepository.createConversation(uid, title, AiMode.CHAT).getOrNull()
+            } ?: return null
+            activeSavedConversationId = convId
+
+            val userPayload = buildString {
+                append("[Screen Assist • $label] ")
+                append(question.ifBlank { "Analyze my screen" })
+                val excerpt = screenContext.joinedScreenText.take(1200)
+                if (excerpt.isNotBlank()) {
+                    append("\n\nScreen excerpt:\n")
+                    append(excerpt)
+                }
+            }
+            val userMsgId = chatRepository.addMessage(
+                userId = uid,
+                conversationId = convId,
+                role = "user",
+                text = userPayload,
+                hasImage = screenshot != null
+            ).getOrNull()
+            if (userMsgId != null && screenshot != null) {
+                withContext(Dispatchers.IO) {
+                    MediaStorageHelper.saveChatBitmapLocally(
+                        context.applicationContext,
+                        userMsgId,
+                        screenshot
+                    )
+                }
+            }
+            chatRepository.addMessage(
+                userId = uid,
+                conversationId = convId,
+                role = "model",
+                text = answer,
+                modelUsed = modelUsed
+            )
+            _uiState.update { it.copy(savedToHistory = true, isSavingHistory = false) }
+            convId
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to auto-save assist turn to chat history", e)
+            _uiState.update { it.copy(isSavingHistory = false) }
+            null
+        }
+    }
+
     private fun continueConversationInMainApp() {
         val state = _uiState.value
-        val uid = Firebase.auth.currentUser?.uid
+        val uid = try {
+            Firebase.auth.currentUser?.uid
+        } catch (_: Exception) {
+            null
+        }
         if (uid == null || state.answerText.isBlank()) {
             openMainApp(requestMic = false, openCloud = false)
             return
@@ -761,34 +861,15 @@ class MiniGeminiAssistSession(context: Context) : VoiceInteractionSession(contex
         sessionScope.launch {
             _uiState.update { it.copy(isOpeningInApp = true) }
             try {
-                val label = state.screenContext.appLabel ?: "Screen"
-                val title = "Assist: $label".take(80)
-                val convId = chatRepository.createConversation(uid, title, AiMode.CHAT).getOrNull()
-                if (convId != null) {
-                    val userPayload = buildString {
-                        append("[Screen Assist • $label] ")
-                        append(state.activeQuestion)
-                        val excerpt = state.screenContext.joinedScreenText.take(1200)
-                        if (excerpt.isNotBlank()) {
-                            append("\n\nScreen excerpt:\n")
-                            append(excerpt)
-                        }
-                    }
-                    chatRepository.addMessage(
-                        userId = uid,
-                        conversationId = convId,
-                        role = "user",
-                        text = userPayload,
-                        hasImage = state.screenContext.screenshot != null
-                    )
-                    chatRepository.addMessage(
-                        userId = uid,
-                        conversationId = convId,
-                        role = "model",
-                        text = state.answerText,
-                        modelUsed = state.modelUsed
-                    )
-                }
+                // Wait for any in-flight auto-save to finish so we reuse the same conversation ID.
+                activeSaveJob?.join()
+                val convId = activeSavedConversationId ?: persistAssistTurn(
+                    question = state.activeQuestion,
+                    answer = state.answerText,
+                    modelUsed = state.modelUsed,
+                    screenshot = if (state.includeScreenshot) state.screenContext.screenshot else null,
+                    screenContext = state.screenContext
+                )
                 _uiState.update { it.copy(isOpeningInApp = false) }
                 launchMainActivityIntent {
                     if (convId != null) {
